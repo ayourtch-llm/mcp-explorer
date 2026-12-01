@@ -79,6 +79,15 @@ async fn handle_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Res
         handle_picker_key(app, key);
         return Ok(false);
     }
+    if app.help_open {
+        match key.code {
+            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q') => {
+                app.help_open = false;
+            }
+            _ => {}
+        }
+        return Ok(false);
+    }
     if app.form.is_some() && app.focus == Focus::Form {
         handle_form_key(app, client, key).await
     } else if app.focus == Focus::Result {
@@ -106,6 +115,7 @@ fn handle_result_key(app: &mut App, key: KeyEvent) -> Result<bool> {
         KeyCode::Up | KeyCode::Char('k') => app.move_field(-1),
         KeyCode::PageUp => app.scroll_result(-1),
         KeyCode::PageDown => app.scroll_result(1),
+        KeyCode::Char('?') => { app.help_open = true; }
         _ => {}
     }
     Ok(false)
@@ -148,6 +158,7 @@ fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
         KeyCode::Char('a') => app.open_accumulate_prompt(),
         KeyCode::Home => app.jump_to_tool(0),
         KeyCode::End => app.jump_to_tool(usize::MAX),
+        KeyCode::Char('?') => { app.help_open = true; }
         KeyCode::PageUp => app.scroll_result(-1),
         KeyCode::PageDown => app.scroll_result(1),
         _ => {}
@@ -413,6 +424,34 @@ mod tests {
         assert!(!handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap());
         assert!(app.form.is_none());
         assert_eq!(app.focus, Focus::Tools);
+    }
+
+    #[tokio::test]
+    async fn question_mark_toggles_help_modal() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('?'))).await.unwrap();
+        assert!(app.help_open);
+        handle_key(&mut app, &mut client, key(KeyCode::Char('?'))).await.unwrap();
+        assert!(!app.help_open);
+    }
+
+    #[tokio::test]
+    async fn help_modal_esc_closes_without_quitting() {
+        let mut app = app();
+        let mut client = client();
+        app.help_open = true;
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap());
+        assert!(!app.help_open);
+    }
+
+    #[tokio::test]
+    async fn help_modal_q_closes_help_but_does_not_quit() {
+        let mut app = app();
+        let mut client = client();
+        app.help_open = true;
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('q'))).await.unwrap());
+        assert!(!app.help_open);
     }
 
     #[tokio::test]

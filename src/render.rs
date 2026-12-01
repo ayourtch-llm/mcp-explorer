@@ -225,17 +225,36 @@ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     } else if app.picker_open {
         ("↑/↓: pick · enter: use · esc: cancel".to_string(), Style::default().fg(Color::DarkGray))
     } else if app.focus == Focus::Form {
-        ("↑/↓ params   enter: submit   esc: back   ctrl+a: accumulate field   ctrl+f: fill from accumulator   ctrl+c: quit".to_string(), Style::default().fg(Color::DarkGray))
+        ("↑/↓ params · enter submit · esc back · ctrl+a accumulate · ctrl+f fill · ctrl+c quit".to_string(), Style::default().fg(Color::DarkGray))
     } else if app.focus == Focus::Result {
-        ("↑/↓ fields   PgUp/PgDn: scroll   a: accumulate field   esc/enter: back   q: quit".to_string(), Style::default().fg(Color::DarkGray))
+        ("↑/↓ fields · PgUp/PgDn scroll · a accumulate · esc back · ? help · q quit".to_string(), Style::default().fg(Color::DarkGray))
     } else {
-        ("↑/↓ or k/j: navigate   PgUp/PgDn: scroll result   a: accumulate field   enter/c: call tool   q: quit".to_string(), Style::default().fg(Color::DarkGray))
+        ("↑/↓ navigate · PgUp/PgDn scroll · a accumulate · enter call · ? help · q quit".to_string(), Style::default().fg(Color::DarkGray))
     };
     let footer = Paragraph::new(Line::from(Span::styled(text, style)));
     frame.render_widget(footer, area);
 }
 
+fn render_help_modal(frame: &mut Frame, _app: &App) {
+    let lines: Vec<Line> = vec![
+        Line::from(Span::styled("Shortcut", Style::default().fg(Color::DarkGray))),
+        Line::from(vec![Span::styled("↑/↓ or j/k", Style::default().fg(Color::Cyan)), Span::raw("   navigate methods")]),
+        Line::from(vec![Span::styled("Home/End", Style::default().fg(Color::Cyan)), Span::raw("    first / last tool")]),
+        Line::from(vec![Span::styled("Enter or c", Style::default().fg(Color::Cyan)), Span::raw("  open call form")]),
+        Line::from(vec![Span::styled("a", Style::default().fg(Color::Cyan)), Span::raw("           accumulate selected field")]),
+        Line::from(vec![Span::styled("Ctrl+F", Style::default().fg(Color::Cyan)), Span::raw("     fill current param from accumulator")]),
+        Line::from(vec![Span::styled("PgUp/PgDn", Style::default().fg(Color::Cyan)), Span::raw("  scroll Result pane")]),
+        Line::from(vec![Span::styled("?", Style::default().fg(Color::Cyan)), Span::raw("           toggle this help")]),
+        Line::from(vec![Span::styled("Esc", Style::default().fg(Color::Cyan)), Span::raw("        back / close")]),
+        Line::from(vec![Span::styled("q", Style::default().fg(Color::Cyan)), Span::raw("           quit")]),
+    ];
+    render_modal(frame, " Help ", 60, lines.len() as u16 + 2, lines);
+}
+
 fn render_modals(frame: &mut Frame, app: &App) {
+    if app.help_open {
+        render_help_modal(frame, app);
+    }
     if let Some(name) = &app.prompt_name {
         render_modal(frame, " Accumulate ", 72, 3, vec![Line::from(vec![
             Span::raw("name: "),
@@ -381,7 +400,7 @@ mod tests {
         let screen = render_to_string(&app, 100, 30);
         assert!(screen.contains("Call"), "screen:\n{screen}");
         assert!(screen.contains("Paris"), "screen:\n{screen}");
-        assert!(screen.contains("enter: submit"), "screen:\n{screen}");
+        assert!(screen.contains("enter submit"), "screen:\n{screen}");
         // cursor marker on the active row
         let row = screen
             .lines()
@@ -607,6 +626,17 @@ mod tests {
         assert!(screen.contains("v1.0.0"), "screen:\n{screen}");
         assert!(screen.contains("1 tool(s)"), "screen:\n{screen}");
         assert!(!screen.contains("0 tool(s)"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_help_modal() {
+        let mut app = App::new(vec![]);
+        app.help_open = true;
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Help"), "screen:\n{screen}");
+        assert!(screen.contains("navigate methods"), "screen:\n{screen}");
+        assert!(screen.contains("accumulate selected field"), "screen:\n{screen}");
+        assert!(screen.contains("fill current param"), "screen:\n{screen}");
     }
 
     #[test]
