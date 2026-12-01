@@ -18,7 +18,7 @@ async fn main() {
             println!("mcp-explorer {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Ok(cli::Cli::Run { url }) => run(url).await,
+        Ok(cli::Cli::Run { url, bearer_token }) => run(url, bearer_token).await,
         Err(e) => {
             eprintln!("error: {e}\n\n{}", cli::USAGE);
             std::process::exit(2);
@@ -30,8 +30,13 @@ async fn main() {
     }
 }
 
-async fn run(url: String) -> Result<()> {
+async fn run(url: String, flag_token: Option<String>) -> Result<()> {
+    let env_token = std::env::var(cli::BEARER_TOKEN_ENV).ok();
+    let bearer_token = cli::effective_bearer_token(flag_token, env_token);
     let mut client = mcp::McpClient::new(&url);
+    if let Some(token) = bearer_token {
+        client = client.with_bearer_token(token);
+    }
     let _info = client.initialize().await?;
     let tools = client.list_tools().await?;
     session::run_session(&mut client, tools).await

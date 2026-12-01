@@ -79,6 +79,7 @@ pub struct McpClient {
     url: String,
     http: reqwest::Client,
     session_id: Option<String>,
+    bearer_token: Option<String>,
     next_id: u64,
 }
 
@@ -88,7 +89,15 @@ impl McpClient {
             .timeout(Duration::from_secs(30))
             .build()
             .expect("failed to build HTTP client");
-        Self { url: url.into(), http, session_id: None, next_id: 0 }
+        Self { url: url.into(), http, session_id: None, bearer_token: None, next_id: 0 }
+    }
+
+    pub fn with_bearer_token(mut self, token: impl Into<String>) -> Self {
+        let token = token.into();
+        if !token.is_empty() {
+            self.bearer_token = Some(token);
+        }
+        self
     }
 
     fn next_request_id(&mut self) -> u64 {
@@ -113,6 +122,9 @@ impl McpClient {
                 "Mcp-Session-Id",
                 HeaderValue::from_str(session).expect("invalid session id"),
             );
+        }
+        if let Some(token) = &self.bearer_token {
+            request = request.header("Authorization", format!("Bearer {token}"));
         }
         let response = request.send().await?;
         let headers = response.headers().clone();
@@ -300,6 +312,75 @@ mod tests {
         assert_eq!(info.protocol_version, "2025-06-18");
         assert_eq!(info.server_name, "test-server");
         assert_eq!(info.server_version, "1.0.0");
+    }
+
+    #[tokio::test]
+    async fn bearer_token_is_sent_as_authorization_header() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "protocolVersion": "2025-06-18",
+                            "serverInfo": {"name": "auth-server", "version": "1.0.0"}
+                        }
+                    })),
+            )
+            .expect(2)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url).with_bearer_token("secret-token");
+        let info = client.initialize().await.unwrap();
+        assert_eq!(info.server_name, "auth-server");
+
+        let requests = server.received_requests().await.unwrap();
+        let auth_headers: Vec<_> = requests
+            .iter()
+            .filter_map(|r| r.headers.get("authorization").map(|v| v.to_str().unwrap().to_string()))
+            .collect();
+        assert!(auth_headers.iter().all(|h| h == "Bearer secret-token"), "auth headers: {auth_headers:?}");
+        assert!(!auth_headers.is_empty(), "no request carried the Authorization header");
+    }
+
+    #[tokio::test]
+    async fn no_authorization_header_without_token() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "protocolVersion": "2025-06-18",
+                            "serverInfo": {"name": "plain-server", "version": "1.0.0"}
+                        }
+                    })),
+            )
+            .expect(2)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        client.initialize().await.unwrap();
+
+        let requests = server.received_requests().await.unwrap();
+        for request in requests {
+            assert!(
+                !request.headers.iter().any(|(k, _)| k.to_string().to_ascii_lowercase() == "authorization"),
+                "request carried unexpected Authorization header: {request:?}"
+            );
+        }
     }
 
     #[tokio::test]

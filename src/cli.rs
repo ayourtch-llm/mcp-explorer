@@ -2,7 +2,7 @@
 pub enum Cli {
     Help,
     Version,
-    Run { url: String },
+    Run { url: String, bearer_token: Option<String> },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -20,18 +20,62 @@ impl std::fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
-pub const USAGE: &str = "mcp-explorer - browse and call MCP server methods\n\nUSAGE:\n    mcp-explorer <URL>\n\nOPTIONS:\n    -h, --help     Print help\n    -V, --version  Print version\n\nDESCRIPTION:\n    Connects to the given MCP server and opens an interactive ratatui TUI to\n    browse its available tools (methods), inspect their parameters and call them.";
+pub const USAGE: &str = "mcp-explorer - browse and call MCP server methods\n\nUSAGE:\n    mcp-explorer [--bearer-token <TOKEN>] <URL>\n\nOPTIONS:\n    -h, --help      Print help\n    -V, --version   Print version\n    --bearer-token <TOKEN>  Send Authorization: Bearer <TOKEN> (env: MCP_EXPLORER_BEARER_TOKEN)\n\nDESCRIPTION:\n    Connects to the given MCP server and opens an interactive ratatui TUI to\n    browse its available tools (methods), inspect their parameters and call them.";
+
+pub const BEARER_TOKEN_ENV: &str = "MCP_EXPLORER_BEARER_TOKEN";
 
 pub fn parse_args<I: Iterator<Item = String>>(args: I) -> Result<Cli, CliError> {
     let args: Vec<String> = args.collect();
-    match args.as_slice() {
-        [flag] if flag == "--help" || flag == "-h" => Ok(Cli::Help),
-        [flag] if flag == "--version" || flag == "-V" => Ok(Cli::Version),
-        [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone() }),
+    if let Some(flag) = args.first() {
+        if flag == "--help" || flag == "-h" {
+            if args.len() == 1 {
+                return Ok(Cli::Help);
+            }
+            return Err(CliError::Usage { msg: "unexpected extra argument".into() });
+        }
+        if flag == "--version" || flag == "-V" {
+            if args.len() == 1 {
+                return Ok(Cli::Version);
+            }
+            return Err(CliError::Usage { msg: "unexpected extra argument".into() });
+        }
+    }
+    let mut bearer_token: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--bearer-token" {
+            i += 1;
+            let value = args.get(i).cloned().unwrap_or_default();
+            if value.is_empty() || value.starts_with('-') {
+                return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
+            }
+            bearer_token = Some(value);
+        } else if let Some(value) = arg.strip_prefix("--bearer-token=") {
+            if value.is_empty() {
+                return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
+            }
+            bearer_token = Some(value.to_string());
+        } else if arg.starts_with('-') && arg != "-" {
+            return Err(CliError::Usage { msg: format!("unknown option: {arg}") });
+        } else {
+            positional.push(arg.clone());
+        }
+        i += 1;
+    }
+    match positional.as_slice() {
+        [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone(), bearer_token }),
         [url] => Err(CliError::Usage { msg: format!("invalid URL: {url}") }),
         [] => Err(CliError::Usage { msg: "missing URL".into() }),
         _ => Err(CliError::Usage { msg: "expected exactly one argument".into() }),
     }
+}
+
+pub fn effective_bearer_token(cli_token: Option<String>, env_token: Option<String>) -> Option<String> {
+    let cli_token = cli_token.filter(|t| !t.is_empty());
+    let env_token = env_token.filter(|t| !t.is_empty());
+    cli_token.or(env_token)
 }
 
 fn is_valid_url(url: &str) -> bool {
@@ -53,6 +97,11 @@ mod tests {
     }
 
     #[test]
+    fn help_with_extra_args_is_rejected() {
+        assert!(matches!(parse(&["--help", "extra"]), Err(CliError::Usage { .. })));
+    }
+
+    #[test]
     fn version_flag_returns_version() {
         assert_eq!(parse(&["--version"]), Ok(Cli::Version));
         assert_eq!(parse(&["-V"]), Ok(Cli::Version));
@@ -62,11 +111,11 @@ mod tests {
     fn url_is_valid() {
         assert_eq!(
             parse(&["http://localhost:8080"]),
-            Ok(Cli::Run { url: "http://localhost:8080".into() })
+            Ok(Cli::Run { url: "http://localhost:8080".into(), bearer_token: None })
         );
         assert_eq!(
             parse(&["https://mcp.example.com/mcp"]),
-            Ok(Cli::Run { url: "https://mcp.example.com/mcp".into() })
+            Ok(Cli::Run { url: "https://mcp.example.com/mcp".into(), bearer_token: None })
         );
     }
 
@@ -90,10 +139,7 @@ mod tests {
 
     #[test]
     fn missing_url_is_rejected() {
-        assert_eq!(
-            parse(&[]),
-            Err(CliError::Usage { msg: "missing URL".into() })
-        );
+        assert_eq!(parse(&[]), Err(CliError::Usage { msg: "missing URL".into() }));
     }
 
     #[test]
@@ -102,5 +148,102 @@ mod tests {
             parse(&["http://a.com", "extra"]),
             Err(CliError::Usage { .. })
         ));
+    }
+
+    #[test]
+    fn bearer_token_flag_parses_separate_value() {
+        assert_eq!(
+            parse(&["--bearer-token", "secret", "http://localhost:8080"]),
+            Ok(Cli::Run { url: "http://localhost:8080".into(), bearer_token: Some("secret".into()) })
+        );
+    }
+
+    #[test]
+    fn bearer_token_flag_parses_equals_form() {
+        assert_eq!(
+            parse(&["--bearer-token=secret", "http://localhost:8080"]),
+            Ok(Cli::Run { url: "http://localhost:8080".into(), bearer_token: Some("secret".into()) })
+        );
+    }
+
+    #[test]
+    fn bearer_token_flag_after_url() {
+        assert_eq!(
+            parse(&["http://localhost:8080", "--bearer-token=secret"]),
+            Ok(Cli::Run { url: "http://localhost:8080".into(), bearer_token: Some("secret".into()) })
+        );
+    }
+
+    #[test]
+    fn bearer_token_swallowing_a_flag_is_rejected() {
+        assert!(matches!(
+            parse(&["--bearer-token", "--help"]),
+            Err(CliError::Usage { .. })
+        ));
+    }
+
+    #[test]
+    fn bearer_token_without_value_is_rejected() {
+        assert!(matches!(
+            parse(&["--bearer-token"]),
+            Err(CliError::Usage { .. })
+        ));
+        assert!(matches!(
+            parse(&["--bearer-token=", "http://localhost:8080"]),
+            Err(CliError::Usage { .. })
+        ));
+    }
+
+    #[test]
+    fn bearer_token_with_invalid_url_is_rejected() {
+        assert!(matches!(
+            parse(&["--bearer-token", "secret", "not-a-url"]),
+            Err(CliError::Usage { .. })
+        ));
+    }
+
+    #[test]
+    fn unknown_option_is_rejected() {
+        assert!(matches!(
+            parse(&["--bogus", "http://localhost:8080"]),
+            Err(CliError::Usage { .. })
+        ));
+    }
+
+    #[test]
+    fn flag_token_wins_over_env() {
+        assert_eq!(
+            effective_bearer_token(Some("flag-secret".into()), Some("env-secret".into())),
+            Some("flag-secret".into())
+        );
+    }
+
+    #[test]
+    fn env_token_is_fallback() {
+        assert_eq!(
+            effective_bearer_token(None, Some("env-secret".into())),
+            Some("env-secret".into())
+        );
+    }
+
+    #[test]
+    fn empty_flag_token_falls_back_to_env() {
+        assert_eq!(
+            effective_bearer_token(Some("".into()), Some("env-secret".into())),
+            Some("env-secret".into())
+        );
+    }
+
+    #[test]
+    fn empty_env_token_is_ignored() {
+        assert_eq!(
+            effective_bearer_token(None, Some("".into())),
+            None
+        );
+    }
+
+    #[test]
+    fn missing_both_is_none() {
+        assert_eq!(effective_bearer_token(None, None), None);
     }
 }
