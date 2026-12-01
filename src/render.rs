@@ -131,7 +131,9 @@ fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         .block(Block::default().title(" Methods ").borders(Borders::ALL))
         .highlight_symbol("> ")
         .highlight_style(highlight_style);
-    let mut state = ratatui::widgets::ListState::default().with_selected(Some(app.selected));
+    let mut state = ratatui::widgets::ListState::default()
+        .with_selected(Some(app.selected))
+        .with_offset(app.methods_scroll);
     frame.render_stateful_widget(list, area, &mut state);
 }
 

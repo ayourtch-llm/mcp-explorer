@@ -194,6 +194,7 @@ impl App {
         if !self.tools.is_empty() {
             self.selected = (self.selected + 1) % self.tools.len();
             self.clear_result();
+            self.clamp_methods_scroll();
         }
     }
 
@@ -201,6 +202,25 @@ impl App {
         if !self.tools.is_empty() {
             self.selected = (self.selected + self.tools.len() - 1) % self.tools.len();
             self.clear_result();
+            self.clamp_methods_scroll();
+        }
+    }
+
+    pub fn jump_to_tool(&mut self, index: usize) {
+        if self.tools.is_empty() {
+            return;
+        }
+        self.selected = index.min(self.tools.len() - 1);
+        self.clear_result();
+        self.clamp_methods_scroll();
+    }
+
+    fn clamp_methods_scroll(&mut self) {
+        const VISIBLE_ROWS: usize = 9;
+        if self.selected < self.methods_scroll {
+            self.methods_scroll = self.selected;
+        } else if self.selected >= self.methods_scroll + VISIBLE_ROWS {
+            self.methods_scroll = self.selected - VISIBLE_ROWS + 1;
         }
     }
 
@@ -824,6 +844,33 @@ mod tests {
         let nodes = app.result_fields();
         let path = nodes[1].path.clone();
         assert_eq!(path, vec![PathElem::Key("tags".to_string()), PathElem::Index(0)]);
+    }
+
+    #[test]
+    fn methods_scroll_follows_selection() {
+        let mut app = app_with((0..25).map(|i| tool(&format!("t{i}"), json!({"type": "object"}))).collect());
+        for _ in 0..15 {
+            app.select_next();
+        }
+        assert_eq!(app.selected, 15);
+        assert!(app.methods_scroll > 0, "expected scroll to follow selection");
+        assert!(app.methods_scroll <= app.selected);
+        assert!(app.methods_scroll + 9 > app.selected, "selection must be visible");
+    }
+
+    #[test]
+    fn jump_to_tool_moves_to_first_and_last() {
+        let mut app = app_with(vec![
+            tool("a", json!({"type": "object"})),
+            tool("b", json!({"type": "object"})),
+            tool("c", json!({"type": "object"})),
+        ]);
+        app.jump_to_tool(2);
+        assert_eq!(app.selected, 2);
+        app.jump_to_tool(0);
+        assert_eq!(app.selected, 0);
+        app.jump_to_tool(usize::MAX);
+        assert_eq!(app.selected, 2);
     }
 
     #[test]

@@ -146,6 +146,8 @@ fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
         KeyCode::Char('k') | KeyCode::Up => app.select_prev(),
         KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),
         KeyCode::Char('a') => app.open_accumulate_prompt(),
+        KeyCode::Home => app.jump_to_tool(0),
+        KeyCode::End => app.jump_to_tool(usize::MAX),
         KeyCode::PageUp => app.scroll_result(-1),
         KeyCode::PageDown => app.scroll_result(1),
         _ => {}
