@@ -205,6 +205,37 @@ mod tests {
     }
 
     #[test]
+    fn select_prev_wraps_to_last_with_three_tools() {
+        let mut app = app_with(vec![
+            tool("a", json!({"type": "object"})),
+            tool("b", json!({"type": "object"})),
+            tool("c", json!({"type": "object"})),
+        ]);
+        app.select_prev();
+        assert_eq!(app.selected, 2);
+        app.select_prev();
+        assert_eq!(app.selected, 1);
+        app.select_prev();
+        assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn move_param_wraps_with_three_params() {
+        let mut app = app_with(vec![]);
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "a".to_string(), required: false, type_hint: "string".to_string() },
+            ParamField { name: "b".to_string(), required: false, type_hint: "string".to_string() },
+            ParamField { name: "c".to_string(), required: false, type_hint: "string".to_string() },
+        ]);
+        app.move_param(2);
+        assert_eq!(app.form.as_ref().unwrap().cursor, 2);
+        app.move_param(1);
+        assert_eq!(app.form.as_ref().unwrap().cursor, 0);
+        app.move_param(-1);
+        assert_eq!(app.form.as_ref().unwrap().cursor, 2);
+    }
+
+    #[test]
     fn select_prev_moves_selection_and_wraps_around() {
         let mut app = app_with(vec![
             tool("a", json!({"type": "object"})),
@@ -332,6 +363,17 @@ mod argument_tests {
         for c in "true".chars() { app.push_char(c); }
         let args = app.build_arguments().unwrap();
         assert_eq!(args, json!({"flag": true}));
+    }
+
+    #[test]
+    fn boolean_value_parsed_false() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "flag".to_string(), required: false, type_hint: "boolean".to_string() },
+        ]);
+        for c in "false".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"flag": false}));
     }
 
     #[test]

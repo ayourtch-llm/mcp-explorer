@@ -214,7 +214,7 @@ impl McpClient {
 
 pub fn parse_sse(text: &str) -> Result<Value, McpError> {
     let mut messages = Vec::new();
-    for chunk in text.split("\\n\\n") {
+    for chunk in text.replace("\r\n", "\n").split("\n\n") {
         let mut data_lines = Vec::new();
         for line in chunk.lines() {
             if let Some(data) = line.strip_prefix("data:").map(|s| s.trim_start()) {
@@ -224,7 +224,7 @@ pub fn parse_sse(text: &str) -> Result<Value, McpError> {
         if data_lines.is_empty() {
             continue;
         }
-        let data = data_lines.join("\\n");
+        let data = data_lines.join("\n");
         let parsed: Value = serde_json::from_str(&data)
             .map_err(|e| McpError::Protocol(format!("invalid SSE data: {e}")))?;
         messages.push(parsed);
@@ -632,5 +632,34 @@ mod tests {
             }
             other => panic!("expected Rpc error, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn parse_sse_with_zero_events_is_error() {
+        let err = parse_sse("").unwrap_err();
+        assert!(err.to_string().contains("no SSE events"), "error: {err}");
+        let err = parse_sse(": comment only\n\n").unwrap_err();
+        assert!(err.to_string().contains("no SSE events"), "error: {err}");
+    }
+
+    #[test]
+    fn parse_sse_with_single_event_returns_object_not_array() {
+        let text = "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\n";
+        let result = parse_sse(text).unwrap();
+        assert!(result.is_object(), "should return a single message object, got {result}");
+    }
+
+    #[test]
+    fn parse_sse_with_multiple_events_returns_array() {
+        let text = "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n\n";
+        let result = parse_sse(text).unwrap();
+        assert_eq!(result.as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn parse_sse_handles_crlf_line_endings() {
+        let text = "data: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\r\n\r\n";
+        let result = parse_sse(text).unwrap();
+        assert!(result.is_object());
     }
 }

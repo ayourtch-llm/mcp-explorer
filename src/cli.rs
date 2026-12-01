@@ -72,14 +72,20 @@ mod tests {
 
     #[test]
     fn invalid_url_is_rejected() {
-        assert!(matches!(
+        assert_eq!(
             parse(&["not-a-url"]),
-            Err(CliError::Usage { .. })
-        ));
-        assert!(matches!(
+            Err(CliError::Usage { msg: "invalid URL: not-a-url".into() })
+        );
+        assert_eq!(
             parse(&["ftp://example.com"]),
-            Err(CliError::Usage { .. })
-        ));
+            Err(CliError::Usage { msg: "invalid URL: ftp://example.com".into() })
+        );
+    }
+
+    #[test]
+    fn display_renders_message() {
+        let err = CliError::Usage { msg: "missing URL".into() };
+        assert_eq!(err.to_string(), "missing URL");
     }
 
     #[test]

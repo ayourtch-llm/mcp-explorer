@@ -1,0 +1,7 @@
+# cargo-mutants configuration (https://mutants.rs/)
+#
+# Interactive terminal code (event loop, guard, session bootstrap) cannot be
+# exercised in headless environments, so those mutants are excluded. Pure
+# logic (cli, mcp client, TUI state, rendering) is fully in scope.
+exclude_globs = ["src/main.rs"]
+exclude_re = ["run_session", "event_loop", "TerminalGuard"]

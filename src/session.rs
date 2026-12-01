@@ -119,3 +119,183 @@ async fn submit_form(app: &mut App, client: &mut McpClient) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn key(code: KeyCode) -> KeyEvent {
+        KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn ctrl_key(c: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    }
+
+    fn app() -> App {
+        App::new(vec![
+            ToolInfo {
+                name: "echo".to_string(),
+                description: None,
+                input_schema: json!({
+                    "type": "object",
+                    "properties": { "text": {"type": "string"} },
+                    "required": ["text"]
+                }),
+            },
+            ToolInfo {
+                name: "other".to_string(),
+                description: None,
+                input_schema: json!({"type": "object", "properties": {}}),
+            },
+        ])
+    }
+
+    fn client() -> McpClient {
+        McpClient::new("http://127.0.0.1:1/unused")
+    }
+
+    #[tokio::test]
+    async fn q_quits_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        assert!(handle_key(&mut app, &mut client, key(KeyCode::Char('q'))).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn esc_quits_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        assert!(handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_quits_in_both_modes() {
+        let mut app = app();
+        let mut client = client();
+        assert!(handle_key(&mut app, &mut client, ctrl_key('c')).await.unwrap());
+        // in form mode
+        app.enter_call_form();
+        assert!(handle_key(&mut app, &mut client, ctrl_key('c')).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn j_moves_selection_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('j'))).await.unwrap());
+        assert_eq!(app.selected, 1);
+    }
+
+    #[tokio::test]
+    async fn enter_opens_call_form_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap());
+        assert!(app.form.is_some());
+    }
+
+    #[tokio::test]
+    async fn up_moves_selection_in_list_mode_and_wraps() {
+        let mut app = app();
+        let mut client = client();
+        // starting at index 0, Up wraps to the last tool
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Up)).await.unwrap());
+        assert_eq!(app.selected, 1);
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('k'))).await.unwrap());
+        assert_eq!(app.selected, 0);
+    }
+
+    #[tokio::test]
+    async fn up_moves_param_cursor_in_form_mode() {
+        let mut app = app();
+        let mut client = client();
+        app.enter_call_form_with_params(vec![
+            crate::tui::ParamField { name: "a".to_string(), required: false, type_hint: "string".to_string() },
+            crate::tui::ParamField { name: "b".to_string(), required: false, type_hint: "string".to_string() },
+            crate::tui::ParamField { name: "c".to_string(), required: false, type_hint: "string".to_string() },
+        ]);
+        handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
+        assert_eq!(app.form.as_ref().unwrap().cursor, 2);
+        handle_key(&mut app, &mut client, key(KeyCode::Up)).await.unwrap();
+        assert_eq!(app.form.as_ref().unwrap().cursor, 1);
+    }
+
+    #[tokio::test]
+    async fn c_opens_call_form_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('c'))).await.unwrap());
+        assert!(app.form.is_some());
+    }
+
+    #[tokio::test]
+    async fn char_types_into_current_param_in_form_mode() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('h'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('i'))).await.unwrap();
+        let form = app.form.as_ref().unwrap();
+        assert_eq!(form.values[0], "hi");
+    }
+
+    #[tokio::test]
+    async fn backspace_deletes_last_char_in_form_mode() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('x'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Backspace)).await.unwrap();
+        let form = app.form.as_ref().unwrap();
+        assert_eq!(form.values[0], "");
+    }
+
+    #[tokio::test]
+    async fn esc_exits_call_form() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap());
+        assert!(app.form.is_none());
+    }
+
+    #[tokio::test]
+    async fn q_types_q_in_form_mode_instead_of_quitting() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('q'))).await.unwrap());
+        let form = app.form.as_ref().unwrap();
+        assert_eq!(form.values[0], "q");
+    }
+
+    #[tokio::test]
+    async fn enter_in_form_mode_submits_and_stores_result() {
+        let mut app = app();
+        let mut client = client();
+        // open form with Enter from list mode
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert!(app.form.is_some());
+        handle_key(&mut app, &mut client, key(KeyCode::Char('h'))).await.unwrap();
+        // submit: the client points at a dead port, so the call fails and
+        // the error is surfaced as a result instead of panicking.
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap());
+        let result = app.result.as_ref().expect("expected a result to be stored");
+        assert!(result.is_error);
+    }
+
+    #[tokio::test]
+    async fn down_moves_param_cursor_in_form_mode() {
+        let mut app = app();
+        let mut client = client();
+        app.enter_call_form_with_params(vec![
+            crate::tui::ParamField { name: "a".to_string(), required: false, type_hint: "string".to_string() },
+            crate::tui::ParamField { name: "b".to_string(), required: false, type_hint: "string".to_string() },
+        ]);
+        handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
+        assert_eq!(app.form.as_ref().unwrap().cursor, 1);
+    }
+}

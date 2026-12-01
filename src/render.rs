@@ -169,7 +169,7 @@ mod tests {
     fn render_to_string(app: &App, width: u16, height: u16) -> String {
         let backend = TestBackend::new(width, height);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|frame| render(frame, app)).unwrap();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
         let buffer = terminal.backend().buffer();
         let mut screen = String::new();
         for y in 0..height {
@@ -216,6 +216,8 @@ mod tests {
         assert!(screen.contains("required"), "screen:\n{screen}");
         assert!(screen.contains("optional"), "screen:\n{screen}");
         assert!(screen.contains("number"), "screen:\n{screen}");
+        assert!(screen.contains("* city"), "required marker missing:\n{screen}");
+        assert!(!screen.contains("xyzzy"), "no marker should leak:\n{screen}");
     }
 
     #[test]
@@ -239,6 +241,12 @@ mod tests {
         assert!(screen.contains("Call"), "screen:\n{screen}");
         assert!(screen.contains("Paris"), "screen:\n{screen}");
         assert!(screen.contains("enter: submit"), "screen:\n{screen}");
+        // cursor marker on the active row
+        let row = screen
+            .lines()
+            .find(|l| l.contains("Paris"))
+            .expect("row with typed value");
+        assert!(row.contains(">") && row.contains("* city"), "cursor marker missing: {row:?}");
     }
 
     #[test]
@@ -248,6 +256,34 @@ mod tests {
         let screen = render_to_string(&app, 100, 30);
         assert!(screen.contains("Result"), "screen:\n{screen}");
         assert!(screen.contains("sunny, 22C"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_cursor_row_is_highlighted() {
+        let mut app = App::new(vec![tool(
+            "get_weather",
+            None,
+            json!({
+                "type": "object",
+                "properties": { "city": {"type": "string"} },
+                "required": ["city"]
+            }),
+        )]);
+        app.enter_call_form();
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut found = false;
+        for y in 0..30u16 {
+            for x in 0..100u16 {
+                if buffer[(x, y)].symbol() == ">" {
+                    assert_eq!(buffer[(x, y)].bg, Color::Yellow);
+                    found = true;
+                }
+            }
+        }
+        assert!(found, "cursor marker not found");
     }
 
     #[test]
