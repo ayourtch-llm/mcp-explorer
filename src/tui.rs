@@ -65,6 +65,7 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     pub fn enter_call_form_with_params(&mut self, params: Vec<ParamField>) {
         let values = vec![String::new(); params.len()];
         self.form = Some(CallForm { params, values, cursor: 0 });
