@@ -8,18 +8,22 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
 use ratatui::Frame;
 
-pub const RESULT_PANEL_HEIGHT: u16 = 11;
+pub fn result_pane_height(frame_height: u16) -> u16 {
+    let target = frame_height / 3;
+    target.clamp(7, 14)
+}
 
 pub fn render(frame: &mut Frame, app: &App) {
+    let area = frame.area();
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(RESULT_PANEL_HEIGHT),
+            Constraint::Length(result_pane_height(area.height)),
             Constraint::Length(1),
         ])
-        .split(frame.area());
+        .split(area);
 
     render_header(frame, chunks[0], app);
     render_body(frame, chunks[1], app);
@@ -442,7 +446,7 @@ mod tests {
         app.result_scroll = 10;
         let screen_scrolled = render_to_string(&app, 60, 20);
         assert!(!screen_scrolled.contains("k00"), "k00 should be scrolled off:\n{screen_scrolled}");
-        assert!(screen_scrolled.contains("k15") || screen_scrolled.contains("k20"), "screen:\n{screen_scrolled}");
+        assert!(screen_scrolled.contains("k10") || screen_scrolled.contains("k11"), "screen:\n{screen_scrolled}");
     }
 
     #[test]

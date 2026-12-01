@@ -216,7 +216,7 @@ impl App {
     }
 
     fn clamp_methods_scroll(&mut self) {
-        const VISIBLE_ROWS: usize = 9;
+        const VISIBLE_ROWS: usize = 8;
         if self.selected < self.methods_scroll {
             self.methods_scroll = self.selected;
         } else if self.selected >= self.methods_scroll + VISIBLE_ROWS {
@@ -271,7 +271,7 @@ impl App {
         let selected = self.field_selected.min(len - 1);
         let new_selected = (selected as isize + delta).rem_euclid(len as isize) as usize;
         self.field_selected = new_selected;
-        const VISIBLE_ROWS: usize = 9;
+        const VISIBLE_ROWS: usize = 8;
         if new_selected < self.result_scroll {
             self.result_scroll = new_selected;
         } else if new_selected >= self.result_scroll + VISIBLE_ROWS {
