@@ -2,7 +2,7 @@
 
 use crate::mcp::{McpClient, ToolInfo};
 use crate::render::render;
-use crate::tui::{App, Focus};
+use crate::tui::{App, Focus, PendingCall};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
@@ -47,6 +47,28 @@ async fn event_loop(
         if needs_draw {
             terminal.draw(|frame| render(frame, app))?;
             needs_draw = false;
+        }
+
+        if app.pending_call.is_some() {
+            tokio::select! {
+                _ = await_pending_call(app) => {
+                    needs_draw = true;
+                }
+                _ = tokio::time::sleep(Duration::from_millis(50)) => {
+                    if event::poll(Duration::from_millis(0))? {
+                        match event::read()? {
+                            Event::Key(key) => {
+                                if handle_key(app, client, key).await? {
+                                    return Ok(());
+                                }
+                                needs_draw = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            continue;
         }
 
         if event::poll(Duration::from_millis(100))? {
@@ -166,6 +188,43 @@ fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     Ok(false)
 }
 
+fn spawn_submit_task(app: &mut App, client: &mut McpClient) {
+    if app.pending_call.is_some() {
+        return;
+    }
+    let arguments = match app.build_arguments() {
+        Ok(args) => args,
+        Err(err) => {
+            app.set_result(true, err.to_string());
+            return;
+        }
+    };
+    let Some(tool_name) = app.selected_tool().map(|tool| tool.name.clone()) else {
+        return;
+    };
+    let status_text = format!("calling {} …", tool_name);
+    let mut client_clone = client.clone();
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    tokio::spawn(async move {
+        let result = client_clone.call_tool(&tool_name, arguments).await;
+        let _ = tx.send(result).await;
+    });
+    app.status = Some(status_text);
+    app.pending_call = Some(PendingCall { rx });
+}
+
+async fn await_pending_call(app: &mut App) {
+    if let Some(pending) = app.pending_call.as_mut() {
+        let received = pending.rx.recv().await;
+        app.pending_call = None;
+        match received {
+            Some(Ok(result)) => app.set_result(result.is_error, result.text()),
+            Some(Err(err)) => app.set_result(true, format!("{err}")),
+            None => {}
+        }
+    }
+}
+
 async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         if matches!(key.code, KeyCode::Char('a') | KeyCode::Char('A')) {
@@ -187,7 +246,7 @@ async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -
     }
     match key.code {
         KeyCode::Esc => app.exit_call_form(),
-        KeyCode::Enter => submit_form(app, client).await?,
+        KeyCode::Enter => spawn_submit_task(app, client),
         KeyCode::Down => app.move_param(1),
         KeyCode::Up => app.move_param(-1),
         KeyCode::Backspace => app.backspace(),
@@ -195,25 +254,6 @@ async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -
         _ => {}
     }
     Ok(false)
-}
-
-async fn submit_form(app: &mut App, client: &mut McpClient) -> Result<()> {
-    let arguments = match app.build_arguments() {
-        Ok(args) => args,
-        Err(err) => {
-            app.set_result(true, err.to_string());
-            return Ok(());
-        }
-    };
-    let tool_name = match app.selected_tool() {
-        Some(tool) => tool.name.clone(),
-        None => return Ok(()),
-    };
-    match client.call_tool(&tool_name, arguments).await {
-        Ok(result) => app.set_result(result.is_error, result.text()),
-        Err(err) => app.set_result(true, format!("{err}")),
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -560,8 +600,25 @@ mod tests {
         // submit: the client points at a dead port, so the call fails and
         // the error is surfaced as a result instead of panicking.
         assert!(!handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap());
+        assert!(app.pending_call.is_some(), "expected a pending call");
+        assert!(app.status.as_deref().unwrap_or("").starts_with("calling echo"), "status: {:?}", app.status);
+        await_pending_call(&mut app).await;
+        assert!(app.pending_call.is_none());
         let result = app.result.as_ref().expect("expected a result to be stored");
         assert!(result.is_error);
+    }
+
+    #[tokio::test]
+    async fn spawn_submit_task_is_single_flight() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('h'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        // second Enter while the first call is in flight must not spawn another
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        await_pending_call(&mut app).await;
+        assert!(app.pending_call.is_none());
     }
 
     #[tokio::test]

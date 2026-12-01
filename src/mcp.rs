@@ -75,6 +75,7 @@ impl CallToolResult {
     }
 }
 
+#[derive(Clone)]
 pub struct McpClient {
     url: String,
     http: reqwest::Client,

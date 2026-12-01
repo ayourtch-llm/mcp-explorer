@@ -146,7 +146,12 @@ pub struct Accumulator {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
+pub struct PendingCall {
+    pub rx: tokio::sync::mpsc::Receiver<Result<crate::mcp::CallToolResult, crate::mcp::McpError>>,
+}
+
+#[derive(Debug)]
 pub struct App {
     pub tools: Vec<ToolInfo>,
     pub server_info: Option<crate::mcp::ServerInfo>,
@@ -163,6 +168,7 @@ pub struct App {
     pub picker_cursor: usize,
     pub help_open: bool,
     pub status: Option<String>,
+    pub pending_call: Option<PendingCall>,
 }
 
 impl App {
@@ -183,6 +189,7 @@ impl App {
             picker_cursor: 0,
             help_open: false,
             status: None,
+            pending_call: None,
         }
     }
 
@@ -435,6 +442,7 @@ impl App {
         self.focus = Focus::Result;
         self.field_selected = 0;
         self.result_scroll = 0;
+        self.status = None;
     }
 
     pub fn params_for(&self, tool: &ToolInfo) -> Vec<ParamField> {
