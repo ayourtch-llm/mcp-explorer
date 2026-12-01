@@ -1,0 +1,21 @@
+--- src/cli.rs
++++ delete ! in effective_bearer_token
+@@ -68,17 +68,17 @@
+         [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone(), bearer_token }),
+         [url] => Err(CliError::Usage { msg: format!("invalid URL: {url}") }),
+         [] => Err(CliError::Usage { msg: "missing URL".into() }),
+         _ => Err(CliError::Usage { msg: "expected exactly one argument".into() }),
+     }
+ }
+ 
+ pub fn effective_bearer_token(cli_token: Option<String>, env_token: Option<String>) -> Option<String> {
+-    let cli_token = cli_token.filter(|t| !t.is_empty());
++    let cli_token = cli_token.filter(|t|  /* ~ changed by cargo-mutants ~ */t.is_empty());
+     let env_token = env_token.filter(|t| !t.is_empty());
+     cli_token.or(env_token)
+ }
+ 
+ fn is_valid_url(url: &str) -> bool {
+     url.starts_with("http://") || url.starts_with("https://")
+ }
+ 

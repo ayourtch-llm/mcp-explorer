@@ -1,0 +1,37 @@
+--- src/tui.rs
++++ replace App::params_for -> Vec<ParamField> with vec![]
+@@ -119,33 +119,17 @@
+         Ok(Value::Object(args))
+     }
+ 
+     pub fn set_result(&mut self, is_error: bool, text: String) {
+         self.result = Some(CallOutcome { is_error, text });
+     }
+ 
+     pub fn params_for(&self, tool: &ToolInfo) -> Vec<ParamField> {
+-        let schema = &tool.input_schema;
+-        let Some(properties) = schema.get("properties").and_then(|p| p.as_object()) else {
+-            return Vec::new();
+-        };
+-        let required: Vec<&str> = schema
+-            .get("required")
+-            .and_then(|r| r.as_array())
+-            .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+-            .unwrap_or_default();
+-        properties
+-            .iter()
+-            .map(|(name, spec)| ParamField {
+-                name: name.clone(),
+-                required: required.contains(&name.as_str()),
+-                type_hint: spec.get("type").and_then(|t| t.as_str()).unwrap_or("string").to_string(),
+-            })
+-            .collect()
++        vec![] /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ fn parse_value(param: &ParamField, raw: &str) -> Result<Value, ArgumentError> {
+     match param.type_hint.as_str() {
+         "integer" | "int" => raw.parse::<i64>().map(|n| Value::from(n)).map_err(|_| {
+             ArgumentError(format!("{}: expected integer, got '{}'", param.name, raw))
+         }),

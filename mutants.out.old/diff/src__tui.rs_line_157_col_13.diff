@@ -1,0 +1,21 @@
+--- src/tui.rs
++++ delete match arm "false" in parse_value
+@@ -149,17 +149,17 @@
+         "integer" | "int" => raw.parse::<i64>().map(|n| Value::from(n)).map_err(|_| {
+             ArgumentError(format!("{}: expected integer, got '{}'", param.name, raw))
+         }),
+         "number" => raw.parse::<f64>().map(|n| Value::from(n)).map_err(|_| {
+             ArgumentError(format!("{}: expected number, got '{}'", param.name, raw))
+         }),
+         "boolean" | "bool" => match raw.to_ascii_lowercase().as_str() {
+             "true" => Ok(Value::Bool(true)),
+-            "false" => Ok(Value::Bool(false)),
++             /* ~ changed by cargo-mutants ~ */
+             _ => Err(ArgumentError(format!("{}: expected boolean, got '{}'", param.name, raw))),
+         },
+         "object" | "array" => serde_json::from_str::<Value>(raw).map_err(|_| {
+             ArgumentError(format!("{}: expected JSON, got '{}'", param.name, raw))
+         }),
+         _ => Ok(Value::String(raw.to_string())),
+     }
+ }

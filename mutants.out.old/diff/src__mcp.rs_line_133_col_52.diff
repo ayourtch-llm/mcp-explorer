@@ -1,0 +1,21 @@
+--- src/mcp.rs
++++ replace || with && in McpClient::send
+@@ -125,17 +125,17 @@
+         }
+         if let Some(token) = &self.bearer_token {
+             request = request.header("Authorization", format!("Bearer {token}"));
+         }
+         let response = request.send().await?;
+         let headers = response.headers().clone();
+         let status = response.status();
+         let text = response.text().await?;
+-        if status == reqwest::StatusCode::ACCEPTED || status == reqwest::StatusCode::NO_CONTENT {
++        if status == reqwest::StatusCode::ACCEPTED && /* ~ changed by cargo-mutants ~ */ status == reqwest::StatusCode::NO_CONTENT {
+             return Ok((Value::Null, headers));
+         }
+         if !status.is_success() {
+             return Err(McpError::Protocol(format!("HTTP {status}: {text}")));
+         }
+         let content_type = headers
+             .get("content-type")
+             .and_then(|v| v.to_str().ok())

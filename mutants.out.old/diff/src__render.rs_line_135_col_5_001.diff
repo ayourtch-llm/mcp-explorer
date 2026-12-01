@@ -1,0 +1,25 @@
+--- src/render.rs
++++ replace param_marker -> &'static str with "xyzzy"
+@@ -127,21 +127,17 @@
+     }
+     let details = Paragraph::new(lines)
+         .block(Block::default().title(" Details ").borders(Borders::ALL))
+         .wrap(ratatui::widgets::Wrap { trim: false });
+     frame.render_widget(details, area);
+ }
+ 
+ fn param_marker(param: &ParamField) -> &'static str {
+-    if param.required {
+-        "*"
+-    } else {
+-        " "
+-    }
++    "xyzzy" /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn param_meta(param: &ParamField) -> String {
+     format!("{} ({})", param.type_hint, if param.required { "required" } else { "optional" })
+ }
+ 
+ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+     let help = if app.form.is_some() {

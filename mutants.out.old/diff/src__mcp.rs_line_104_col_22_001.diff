@@ -1,0 +1,21 @@
+--- src/mcp.rs
++++ replace += with *= in McpClient::next_request_id
+@@ -96,17 +96,17 @@
+         let token = token.into();
+         if !token.is_empty() {
+             self.bearer_token = Some(token);
+         }
+         self
+     }
+ 
+     fn next_request_id(&mut self) -> u64 {
+-        self.next_id += 1;
++        self.next_id *= /* ~ changed by cargo-mutants ~ */ 1;
+         self.next_id
+     }
+ 
+     fn store_session_id(&mut self, headers: &HeaderMap) {
+         if let Some(value) = headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) {
+             self.session_id = Some(value.to_string());
+         }
+     }

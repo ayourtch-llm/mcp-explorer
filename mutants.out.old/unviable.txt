@@ -1,0 +1,9 @@
+src/cli.rs:28:5: replace parse_args -> Result<Cli, CliError> with Ok(Default::default())
+src/mcp.rs:40:9: replace ToolInfo::from_value -> Option<Self> with Some(Default::default())
+src/mcp.rs:55:9: replace ContentBlock::from_value -> Self with Default::default()
+src/mcp.rs:96:9: replace McpClient::with_bearer_token -> Self with Default::default()
+src/mcp.rs:191:9: replace McpClient::initialize -> Result<ServerInfo, McpError> with Ok(Default::default())
+src/mcp.rs:207:9: replace McpClient::list_tools -> Result<Vec<ToolInfo>, McpError> with Ok(vec![Default::default()])
+src/mcp.rs:216:9: replace McpClient::call_tool -> Result<CallToolResult, McpError> with Ok(Default::default())
+src/tui.rs:45:9: replace App::selected_tool -> Option<&ToolInfo> with Some(Box::leak(Box::new(Default::default())))
+src/tui.rs:127:9: replace App::params_for -> Vec<ParamField> with vec![Default::default()]

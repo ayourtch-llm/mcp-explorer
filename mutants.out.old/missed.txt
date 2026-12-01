@@ -1,0 +1,2 @@
+src/cli.rs:51:33: replace || with && in parse_args
+src/cli.rs:60:47: replace != with == in parse_args

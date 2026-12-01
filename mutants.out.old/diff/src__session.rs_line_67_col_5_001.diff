@@ -1,0 +1,31 @@
+--- src/session.rs
++++ replace handle_key -> Result<bool> with Ok(false)
+@@ -59,27 +59,17 @@
+                 _ => {}
+             }
+             needs_draw = true;
+         }
+     }
+ }
+ 
+ async fn handle_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+-    if key.modifiers.contains(KeyModifiers::CONTROL)
+-        && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('q'))
+-    {
+-        return Ok(true);
+-    }
+-
+-    if app.form.is_some() {
+-        handle_form_key(app, client, key).await
+-    } else {
+-        handle_list_key(app, key)
+-    }
++    Ok(false) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+     match key.code {
+         KeyCode::Char('q') | KeyCode::Esc => return Ok(true),
+         KeyCode::Char('j') | KeyCode::Down => app.select_next(),
+         KeyCode::Char('k') | KeyCode::Up => app.select_prev(),
+         KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),

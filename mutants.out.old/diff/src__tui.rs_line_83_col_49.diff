@@ -1,0 +1,21 @@
+--- src/tui.rs
++++ replace + with - in App::move_param
+@@ -75,17 +75,17 @@
+         self.form = None;
+     }
+ 
+     pub fn move_param(&mut self, delta: isize) {
+         if let Some(form) = &mut self.form {
+             if form.params.is_empty() {
+                 return;
+             }
+-            form.cursor = (form.cursor as isize + delta).rem_euclid(form.params.len() as isize) as usize;
++            form.cursor = (form.cursor as isize - /* ~ changed by cargo-mutants ~ */ delta).rem_euclid(form.params.len() as isize) as usize;
+         }
+     }
+ 
+     pub fn push_char(&mut self, ch: char) {
+         if let Some(form) = &mut self.form {
+             if let Some(value) = form.values.get_mut(form.cursor) {
+                 value.push(ch);
+             }

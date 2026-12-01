@@ -1,0 +1,21 @@
+--- src/session.rs
++++ delete match arm KeyCode::Esc in handle_form_key
+@@ -85,17 +85,17 @@
+         KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),
+         _ => {}
+     }
+     Ok(false)
+ }
+ 
+ async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+     match key.code {
+-        KeyCode::Esc => app.exit_call_form(),
++         /* ~ changed by cargo-mutants ~ */
+         KeyCode::Enter => submit_form(app, client).await?,
+         KeyCode::Down => app.move_param(1),
+         KeyCode::Up => app.move_param(-1),
+         KeyCode::Backspace => app.backspace(),
+         KeyCode::Char(c) => app.push_char(c),
+         _ => {}
+     }
+     Ok(false)

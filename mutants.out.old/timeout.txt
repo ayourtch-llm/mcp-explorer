@@ -1,0 +1,2 @@
+src/cli.rs:65:11: replace += with -= in parse_args
+src/cli.rs:65:11: replace += with *= in parse_args

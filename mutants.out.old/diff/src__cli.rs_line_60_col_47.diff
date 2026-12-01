@@ -1,0 +1,21 @@
+--- src/cli.rs
++++ replace != with == in parse_args
+@@ -52,17 +52,17 @@
+                 return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
+             }
+             bearer_token = Some(value);
+         } else if let Some(value) = arg.strip_prefix("--bearer-token=") {
+             if value.is_empty() {
+                 return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
+             }
+             bearer_token = Some(value.to_string());
+-        } else if arg.starts_with('-') && arg != "-" {
++        } else if arg.starts_with('-') && arg == /* ~ changed by cargo-mutants ~ */ "-" {
+             return Err(CliError::Usage { msg: format!("unknown option: {arg}") });
+         } else {
+             positional.push(arg.clone());
+         }
+         i += 1;
+     }
+     match positional.as_slice() {
+         [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone(), bearer_token }),

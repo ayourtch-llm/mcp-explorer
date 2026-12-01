@@ -1,0 +1,21 @@
+--- src/tui.rs
++++ replace % with + in App::select_next
+@@ -42,17 +42,17 @@
+     }
+ 
+     pub fn selected_tool(&self) -> Option<&ToolInfo> {
+         self.tools.get(self.selected)
+     }
+ 
+     pub fn select_next(&mut self) {
+         if !self.tools.is_empty() {
+-            self.selected = (self.selected + 1) % self.tools.len();
++            self.selected = (self.selected + 1) + /* ~ changed by cargo-mutants ~ */ self.tools.len();
+         }
+     }
+ 
+     pub fn select_prev(&mut self) {
+         if !self.tools.is_empty() {
+             self.selected = (self.selected + self.tools.len() - 1) % self.tools.len();
+         }
+     }

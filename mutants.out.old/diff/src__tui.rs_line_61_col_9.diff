@@ -1,0 +1,25 @@
+--- src/tui.rs
++++ replace App::enter_call_form with ()
+@@ -53,21 +53,17 @@
+ 
+     pub fn select_prev(&mut self) {
+         if !self.tools.is_empty() {
+             self.selected = (self.selected + self.tools.len() - 1) % self.tools.len();
+         }
+     }
+ 
+     pub fn enter_call_form(&mut self) {
+-        if let Some(tool) = self.selected_tool() {
+-            let params = self.params_for(tool);
+-            let values = vec![String::new(); params.len()];
+-            self.form = Some(CallForm { params, values, cursor: 0 });
+-        }
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     #[cfg(test)]
+     pub fn enter_call_form_with_params(&mut self, params: Vec<ParamField>) {
+         let values = vec![String::new(); params.len()];
+         self.form = Some(CallForm { params, values, cursor: 0 });
+     }
+ 

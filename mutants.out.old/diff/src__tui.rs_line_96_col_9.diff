@@ -1,0 +1,25 @@
+--- src/tui.rs
++++ replace App::backspace with ()
+@@ -88,21 +88,17 @@
+         if let Some(form) = &mut self.form {
+             if let Some(value) = form.values.get_mut(form.cursor) {
+                 value.push(ch);
+             }
+         }
+     }
+ 
+     pub fn backspace(&mut self) {
+-        if let Some(form) = &mut self.form {
+-            if let Some(value) = form.values.get_mut(form.cursor) {
+-                value.pop();
+-            }
+-        }
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn build_arguments(&self) -> Result<Value, ArgumentError> {
+         let Some(form) = &self.form else {
+             return Err(ArgumentError("no call form active".to_string()));
+         };
+         let mut args = serde_json::Map::new();
+         for (index, param) in form.params.iter().enumerate() {

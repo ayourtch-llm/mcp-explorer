@@ -1,0 +1,21 @@
+--- src/cli.rs
++++ delete match arm [url] in parse_args
+@@ -61,17 +61,17 @@
+             return Err(CliError::Usage { msg: format!("unknown option: {arg}") });
+         } else {
+             positional.push(arg.clone());
+         }
+         i += 1;
+     }
+     match positional.as_slice() {
+         [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone(), bearer_token }),
+-        [url] => Err(CliError::Usage { msg: format!("invalid URL: {url}") }),
++         /* ~ changed by cargo-mutants ~ */
+         [] => Err(CliError::Usage { msg: "missing URL".into() }),
+         _ => Err(CliError::Usage { msg: "expected exactly one argument".into() }),
+     }
+ }
+ 
+ pub fn effective_bearer_token(cli_token: Option<String>, env_token: Option<String>) -> Option<String> {
+     let cli_token = cli_token.filter(|t| !t.is_empty());
+     let env_token = env_token.filter(|t| !t.is_empty());

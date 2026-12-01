@@ -1,0 +1,21 @@
+--- src/render.rs
++++ replace param_meta -> String with "xyzzy".into()
+@@ -135,17 +135,17 @@
+     if param.required {
+         "*"
+     } else {
+         " "
+     }
+ }
+ 
+ fn param_meta(param: &ParamField) -> String {
+-    format!("{} ({})", param.type_hint, if param.required { "required" } else { "optional" })
++    "xyzzy".into() /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+     let help = if app.form.is_some() {
+         "↑/↓ params   enter: submit   esc: back   backspace: edit   ctrl+c: quit"
+     } else {
+         "↑/↓ or k/j: navigate   enter/c: call tool   q: quit"
+     };

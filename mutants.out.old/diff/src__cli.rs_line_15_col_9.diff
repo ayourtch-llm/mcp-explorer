@@ -1,0 +1,23 @@
+--- src/cli.rs
++++ replace <impl std::fmt::Display for CliError>::fmt -> std::fmt::Result with Ok(Default::default())
+@@ -7,19 +7,17 @@
+ 
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum CliError {
+     Usage { msg: String },
+ }
+ 
+ impl std::fmt::Display for CliError {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        match self {
+-            CliError::Usage { msg } => write!(f, "{msg}"),
+-        }
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ impl std::error::Error for CliError {}
+ 
+ pub const USAGE: &str = "mcp-explorer - browse and call MCP server methods\n\nUSAGE:\n    mcp-explorer [--bearer-token <TOKEN>] <URL>\n\nOPTIONS:\n    -h, --help      Print help\n    -V, --version   Print version\n    --bearer-token <TOKEN>  Send Authorization: Bearer <TOKEN> (env: MCP_EXPLORER_BEARER_TOKEN)\n\nDESCRIPTION:\n    Connects to the given MCP server and opens an interactive ratatui TUI to\n    browse its available tools (methods), inspect their parameters and call them.";
+ 
+ pub const BEARER_TOKEN_ENV: &str = "MCP_EXPLORER_BEARER_TOKEN";

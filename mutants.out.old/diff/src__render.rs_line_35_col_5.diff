@@ -1,0 +1,27 @@
+--- src/render.rs
++++ replace render_body with ()
+@@ -27,23 +27,17 @@
+         Span::styled("mcp-explorer", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+         Span::raw(format!("  -  {} tool(s)", app.tools.len())),
+     ]);
+     let header = Paragraph::new(title).block(Block::default().borders(Borders::ALL));
+     frame.render_widget(header, area);
+ }
+ 
+ fn render_body(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+-    let columns = Layout::default()
+-        .direction(Direction::Horizontal)
+-        .constraints([Constraint::Percentage(30), Constraint::Percentage(70)])
+-        .split(area);
+-
+-    render_tools(frame, columns[0], app);
+-    render_details(frame, columns[1], app);
++    () /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+     let items: Vec<ListItem> = app
+         .tools
+         .iter()
+         .map(|tool| ListItem::new(tool.name.as_str()))
+         .collect();

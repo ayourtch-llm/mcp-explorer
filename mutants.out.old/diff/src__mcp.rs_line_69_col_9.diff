@@ -1,0 +1,26 @@
+--- src/mcp.rs
++++ replace CallToolResult::text -> String with String::new()
+@@ -61,22 +61,17 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct CallToolResult {
+     pub content: Vec<ContentBlock>,
+     pub is_error: bool,
+ }
+ 
+ impl CallToolResult {
+     pub fn text(&self) -> String {
+-        self.content
+-            .iter()
+-            .filter(|b| b.kind == "text")
+-            .filter_map(|b| b.text.as_deref())
+-            .collect::<Vec<_>>()
+-            .join("\n")
++        String::new() /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ pub struct McpClient {
+     url: String,
+     http: reqwest::Client,
+     session_id: Option<String>,
+     bearer_token: Option<String>,

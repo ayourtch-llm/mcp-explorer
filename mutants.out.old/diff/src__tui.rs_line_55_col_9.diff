@@ -1,0 +1,23 @@
+--- src/tui.rs
++++ replace App::select_prev with ()
+@@ -47,19 +47,17 @@
+ 
+     pub fn select_next(&mut self) {
+         if !self.tools.is_empty() {
+             self.selected = (self.selected + 1) % self.tools.len();
+         }
+     }
+ 
+     pub fn select_prev(&mut self) {
+-        if !self.tools.is_empty() {
+-            self.selected = (self.selected + self.tools.len() - 1) % self.tools.len();
+-        }
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn enter_call_form(&mut self) {
+         if let Some(tool) = self.selected_tool() {
+             let params = self.params_for(tool);
+             let values = vec![String::new(); params.len()];
+             self.form = Some(CallForm { params, values, cursor: 0 });
+         }

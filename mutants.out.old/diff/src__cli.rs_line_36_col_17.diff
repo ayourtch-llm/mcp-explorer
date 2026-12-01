@@ -1,0 +1,21 @@
+--- src/cli.rs
++++ replace == with != in parse_args
+@@ -28,17 +28,17 @@
+     let args: Vec<String> = args.collect();
+     if let Some(flag) = args.first() {
+         if flag == "--help" || flag == "-h" {
+             if args.len() == 1 {
+                 return Ok(Cli::Help);
+             }
+             return Err(CliError::Usage { msg: "unexpected extra argument".into() });
+         }
+-        if flag == "--version" || flag == "-V" {
++        if flag != /* ~ changed by cargo-mutants ~ */ "--version" || flag == "-V" {
+             if args.len() == 1 {
+                 return Ok(Cli::Version);
+             }
+             return Err(CliError::Usage { msg: "unexpected extra argument".into() });
+         }
+     }
+     let mut bearer_token: Option<String> = None;
+     let mut positional: Vec<String> = Vec::new();

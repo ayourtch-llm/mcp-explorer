@@ -1,0 +1,23 @@
+--- src/mcp.rs
++++ replace ContentBlock::from_value -> Self with Default::default()
+@@ -47,19 +47,17 @@
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct ContentBlock {
+     pub kind: String,
+     pub text: Option<String>,
+ }
+ 
+ impl ContentBlock {
+     fn from_value(v: &Value) -> Self {
+-        let kind = v["type"].as_str().unwrap_or("unknown").to_string();
+-        let text = v["text"].as_str().map(String::from);
+-        Self { kind, text }
++        Default::default() /* ~ changed by cargo-mutants ~ */
+     }
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct CallToolResult {
+     pub content: Vec<ContentBlock>,
+     pub is_error: bool,
+ }

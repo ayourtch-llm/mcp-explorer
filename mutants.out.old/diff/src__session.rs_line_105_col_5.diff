@@ -1,0 +1,36 @@
+--- src/session.rs
++++ replace submit_form -> Result<()> with Ok(())
+@@ -97,32 +97,17 @@
+         KeyCode::Backspace => app.backspace(),
+         KeyCode::Char(c) => app.push_char(c),
+         _ => {}
+     }
+     Ok(false)
+ }
+ 
+ async fn submit_form(app: &mut App, client: &mut McpClient) -> Result<()> {
+-    let arguments = match app.build_arguments() {
+-        Ok(args) => args,
+-        Err(err) => {
+-            app.set_result(true, err.to_string());
+-            return Ok(());
+-        }
+-    };
+-    let tool_name = match app.selected_tool() {
+-        Some(tool) => tool.name.clone(),
+-        None => return Ok(()),
+-    };
+-    match client.call_tool(&tool_name, arguments).await {
+-        Ok(result) => app.set_result(result.is_error, result.text()),
+-        Err(err) => app.set_result(true, format!("{err}")),
+-    }
+-    Ok(())
++    Ok(()) /* ~ changed by cargo-mutants ~ */
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+     use serde_json::json;
+ 
+     fn key(code: KeyCode) -> KeyEvent {

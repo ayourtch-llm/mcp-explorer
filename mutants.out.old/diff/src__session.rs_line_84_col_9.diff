@@ -1,0 +1,21 @@
+--- src/session.rs
++++ delete match arm KeyCode::Char('k') | KeyCode::Up in handle_list_key
+@@ -76,17 +76,17 @@
+         handle_list_key(app, key)
+     }
+ }
+ 
+ fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+     match key.code {
+         KeyCode::Char('q') | KeyCode::Esc => return Ok(true),
+         KeyCode::Char('j') | KeyCode::Down => app.select_next(),
+-        KeyCode::Char('k') | KeyCode::Up => app.select_prev(),
++         /* ~ changed by cargo-mutants ~ */
+         KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),
+         _ => {}
+     }
+     Ok(false)
+ }
+ 
+ async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+     match key.code {

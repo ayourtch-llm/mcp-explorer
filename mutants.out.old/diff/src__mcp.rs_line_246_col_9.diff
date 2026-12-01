@@ -1,0 +1,21 @@
+--- src/mcp.rs
++++ delete match arm 1 in parse_sse
+@@ -238,17 +238,17 @@
+         }
+         let data = data_lines.join("\n");
+         let parsed: Value = serde_json::from_str(&data)
+             .map_err(|e| McpError::Protocol(format!("invalid SSE data: {e}")))?;
+         messages.push(parsed);
+     }
+     match messages.len() {
+         0 => Err(McpError::Protocol("no SSE events found".into())),
+-        1 => Ok(messages.pop().unwrap()),
++         /* ~ changed by cargo-mutants ~ */
+         _ => Ok(Value::Array(messages)),
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+     use serde_json::json;

@@ -1,0 +1,25 @@
+--- src/tui.rs
++++ replace App::push_char with ()
+@@ -80,21 +80,17 @@
+             if form.params.is_empty() {
+                 return;
+             }
+             form.cursor = (form.cursor as isize + delta).rem_euclid(form.params.len() as isize) as usize;
+         }
+     }
+ 
+     pub fn push_char(&mut self, ch: char) {
+-        if let Some(form) = &mut self.form {
+-            if let Some(value) = form.values.get_mut(form.cursor) {
+-                value.push(ch);
+-            }
+-        }
++        () /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn backspace(&mut self) {
+         if let Some(form) = &mut self.form {
+             if let Some(value) = form.values.get_mut(form.cursor) {
+                 value.pop();
+             }
+         }

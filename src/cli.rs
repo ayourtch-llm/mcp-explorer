@@ -42,12 +42,10 @@ pub fn parse_args<I: Iterator<Item = String>>(args: I) -> Result<Cli, CliError> 
     }
     let mut bearer_token: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let arg = &args[i];
+    let mut it = args.into_iter();
+    while let Some(arg) = it.next() {
         if arg == "--bearer-token" {
-            i += 1;
-            let value = args.get(i).cloned().unwrap_or_default();
+            let value = it.next().unwrap_or_default();
             if value.is_empty() || value.starts_with('-') {
                 return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
             }
@@ -60,9 +58,8 @@ pub fn parse_args<I: Iterator<Item = String>>(args: I) -> Result<Cli, CliError> 
         } else if arg.starts_with('-') && arg != "-" {
             return Err(CliError::Usage { msg: format!("unknown option: {arg}") });
         } else {
-            positional.push(arg.clone());
+            positional.push(arg);
         }
-        i += 1;
     }
     match positional.as_slice() {
         [url] if is_valid_url(url) => Ok(Cli::Run { url: url.clone(), bearer_token }),
@@ -171,6 +168,22 @@ mod tests {
         assert_eq!(
             parse(&["http://localhost:8080", "--bearer-token=secret"]),
             Ok(Cli::Run { url: "http://localhost:8080".into(), bearer_token: Some("secret".into()) })
+        );
+    }
+
+    #[test]
+    fn bearer_token_at_end_is_rejected_with_exact_message() {
+        assert_eq!(
+            parse(&["--bearer-token"]),
+            Err(CliError::Usage { msg: "--bearer-token requires a value".into() })
+        );
+    }
+
+    #[test]
+    fn dash_is_treated_as_positional_and_rejected_as_url() {
+        assert_eq!(
+            parse(&["-"]),
+            Err(CliError::Usage { msg: "invalid URL: -".into() })
         );
     }
 

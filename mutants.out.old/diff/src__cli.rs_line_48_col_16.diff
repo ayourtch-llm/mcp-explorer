@@ -1,0 +1,21 @@
+--- src/cli.rs
++++ replace == with != in parse_args
+@@ -40,17 +40,17 @@
+             return Err(CliError::Usage { msg: "unexpected extra argument".into() });
+         }
+     }
+     let mut bearer_token: Option<String> = None;
+     let mut positional: Vec<String> = Vec::new();
+     let mut i = 0;
+     while i < args.len() {
+         let arg = &args[i];
+-        if arg == "--bearer-token" {
++        if arg != /* ~ changed by cargo-mutants ~ */ "--bearer-token" {
+             i += 1;
+             let value = args.get(i).cloned().unwrap_or_default();
+             if value.is_empty() || value.starts_with('-') {
+                 return Err(CliError::Usage { msg: "--bearer-token requires a value".into() });
+             }
+             bearer_token = Some(value);
+         } else if let Some(value) = arg.strip_prefix("--bearer-token=") {
+             if value.is_empty() {

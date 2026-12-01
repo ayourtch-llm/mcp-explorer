@@ -1,0 +1,36 @@
+--- src/tui.rs
++++ replace App::build_arguments -> Result<Value, ArgumentError> with Ok(Default::default())
+@@ -96,32 +96,17 @@
+         if let Some(form) = &mut self.form {
+             if let Some(value) = form.values.get_mut(form.cursor) {
+                 value.pop();
+             }
+         }
+     }
+ 
+     pub fn build_arguments(&self) -> Result<Value, ArgumentError> {
+-        let Some(form) = &self.form else {
+-            return Err(ArgumentError("no call form active".to_string()));
+-        };
+-        let mut args = serde_json::Map::new();
+-        for (index, param) in form.params.iter().enumerate() {
+-            let raw = form.values.get(index).map(|s| s.trim().to_string()).unwrap_or_default();
+-            if raw.is_empty() {
+-                if param.required {
+-                    return Err(ArgumentError(format!("missing required parameter: {}", param.name)));
+-                }
+-                continue;
+-            }
+-            let value = parse_value(param, &raw)?;
+-            args.insert(param.name.clone(), value);
+-        }
+-        Ok(Value::Object(args))
++        Ok(Default::default()) /* ~ changed by cargo-mutants ~ */
+     }
+ 
+     pub fn set_result(&mut self, is_error: bool, text: String) {
+         self.result = Some(CallOutcome { is_error, text });
+     }
+ 
+     pub fn params_for(&self, tool: &ToolInfo) -> Vec<ParamField> {
+         let schema = &tool.input_schema;
