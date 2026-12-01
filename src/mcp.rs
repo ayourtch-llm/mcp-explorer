@@ -377,4 +377,92 @@ mod tests {
             other => panic!("expected Rpc error, got {other:?}"),
         }
     }
+
+    #[tokio::test]
+    async fn list_tools_returns_tools_with_schemas() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .and(body_json(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/list",
+                "params": {}
+            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "tools": [
+                                {
+                                    "name": "get_weather",
+                                    "description": "Get current weather",
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "city": {"type": "string"}
+                                        },
+                                        "required": ["city"]
+                                    }
+                                },
+                                {
+                                    "name": "add",
+                                    "description": null,
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "properties": {}
+                                    }
+                                }
+                            ]
+                        }
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let tools = client.list_tools().await.unwrap();
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0].name, "get_weather");
+        assert_eq!(tools[0].description.as_deref(), Some("Get current weather"));
+        assert_eq!(tools[0].input_schema["type"], "object");
+        assert_eq!(tools[0].input_schema["properties"]["city"]["type"], "string");
+        assert_eq!(tools[1].name, "add");
+        assert_eq!(tools[1].description, None);
+    }
+
+    #[tokio::test]
+    async fn list_tools_with_empty_result_returns_empty_vec() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .and(body_json(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/list",
+                "params": {}
+            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {"tools": []}
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let tools = client.list_tools().await.unwrap();
+        assert!(tools.is_empty());
+    }
 }
