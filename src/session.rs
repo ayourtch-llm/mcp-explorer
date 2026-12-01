@@ -495,6 +495,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn question_mark_toggles_help_modal_in_result_focus() {
+        let mut app = app();
+        app.set_result(false, "{\"a\":1}".to_string());
+        let mut client = client();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('?'))).await.unwrap());
+        assert!(app.help_open);
+        handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap();
+        assert!(!app.help_open);
+    }
+
+    #[tokio::test]
     async fn esc_in_result_focus_without_form_returns_to_tools() {
         let mut app = app();
         app.set_result(false, "{\"a\":1}".to_string());
