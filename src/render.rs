@@ -14,7 +14,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(1),
             Constraint::Length(RESULT_PANEL_HEIGHT),
             Constraint::Length(1),
@@ -29,11 +29,16 @@ pub fn render(frame: &mut Frame, app: &App) {
 }
 
 fn render_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    let title = Line::from(vec![
-        Span::styled("mcp-explorer", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-        Span::raw(format!("  -  {} tool(s)", app.tools.len())),
-    ]);
-    let header = Paragraph::new(title).block(Block::default().borders(Borders::ALL));
+    let mut spans = vec![Span::styled("mcp-explorer", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))];
+    match &app.server_info {
+        Some(info) => {
+            spans.push(Span::raw(format!("  ·  {}", info.server_name)));
+            spans.push(Span::styled(format!("  v{}", info.server_version), Style::default().fg(Color::DarkGray)));
+        }
+        None => {}
+    }
+    spans.push(Span::raw(format!("  ·  {} tool(s)", app.tools.len())));
+    let header = Paragraph::new(Line::from(spans));
     frame.render_widget(header, area);
 }
 
@@ -581,6 +586,21 @@ mod tests {
         app.set_result_at(false, "ok".to_string(), ts);
         let screen = render_to_string(&app, 100, 30);
         assert!(screen.contains("Result · 12:34:56"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_header_shows_server_info_and_tool_count() {
+        let mut app = App::new(vec![tool("t", None, json!({"type": "object"}))]);
+        app.server_info = Some(crate::mcp::ServerInfo {
+            protocol_version: "2025-06-18".to_string(),
+            server_name: "movahedi-ca-privacy".to_string(),
+            server_version: "1.0.0".to_string(),
+        });
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("movahedi-ca-privacy"), "screen:\n{screen}");
+        assert!(screen.contains("v1.0.0"), "screen:\n{screen}");
+        assert!(screen.contains("1 tool(s)"), "screen:\n{screen}");
+        assert!(!screen.contains("0 tool(s)"), "screen:\n{screen}");
     }
 
     #[test]

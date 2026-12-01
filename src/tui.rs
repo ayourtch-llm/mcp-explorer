@@ -149,16 +149,19 @@ pub struct Accumulator {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
     pub tools: Vec<ToolInfo>,
+    pub server_info: Option<crate::mcp::ServerInfo>,
     pub selected: usize,
     pub form: Option<CallForm>,
     pub result: Option<CallOutcome>,
     pub focus: Focus,
     pub field_selected: usize,
     pub result_scroll: usize,
+    pub methods_scroll: usize,
     pub accumulators: Vec<Accumulator>,
     pub prompt_name: Option<String>,
     pub picker_open: bool,
     pub picker_cursor: usize,
+    pub help_open: bool,
     pub status: Option<String>,
 }
 
@@ -166,16 +169,19 @@ impl App {
     pub fn new(tools: Vec<ToolInfo>) -> Self {
         Self {
             tools,
+            server_info: None,
             selected: 0,
             form: None,
             result: None,
             focus: Focus::Tools,
             field_selected: 0,
             result_scroll: 0,
+            methods_scroll: 0,
             accumulators: Vec::new(),
             prompt_name: None,
             picker_open: false,
             picker_cursor: 0,
+            help_open: false,
             status: None,
         }
     }

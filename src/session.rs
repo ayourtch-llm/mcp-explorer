@@ -28,10 +28,11 @@ impl Drop for TerminalGuard {
     }
 }
 
-pub async fn run_session(client: &mut McpClient, tools: Vec<ToolInfo>) -> Result<()> {
+pub async fn run_session(client: &mut McpClient, tools: Vec<ToolInfo>, server_info: Option<crate::mcp::ServerInfo>) -> Result<()> {
     let _guard = TerminalGuard::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
     let mut app = App::new(tools);
+    app.server_info = server_info;
 
     event_loop(&mut app, client, &mut terminal).await
 }

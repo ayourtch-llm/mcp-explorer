@@ -38,7 +38,7 @@ async fn run(url: String, flag_token: Option<String>) -> Result<()> {
     if let Some(token) = bearer_token {
         client = client.with_bearer_token(token);
     }
-    let _info = client.initialize().await?;
+    let info = client.initialize().await?;
     let tools = client.list_tools().await?;
-    session::run_session(&mut client, tools).await
+    session::run_session(&mut client, tools, Some(info)).await
 }
