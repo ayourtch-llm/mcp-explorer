@@ -1,10 +1,10 @@
 //! Interactive TUI session (terminal setup, event loop).
 
-use crate::mcp::McpClient;
+use crate::mcp::{McpClient, ToolInfo};
 use crate::render::render;
 use crate::tui::App;
 use anyhow::{Context, Result};
-use crossterm::event::{self, Event, KeyCode, KeyEvent};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use crossterm::{execute, terminal::EnterAlternateScreen, terminal::LeaveAlternateScreen};
 use ratatui::backend::CrosstermBackend;
@@ -28,7 +28,7 @@ impl Drop for TerminalGuard {
     }
 }
 
-pub async fn run_session(client: &mut McpClient, tools: Vec<crate::mcp::ToolInfo>) -> Result<()> {
+pub async fn run_session(client: &mut McpClient, tools: Vec<ToolInfo>) -> Result<()> {
     let _guard = TerminalGuard::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
     let mut app = App::new(tools);
@@ -54,12 +54,59 @@ async fn event_loop(
     }
 }
 
-async fn handle_key(app: &mut App, _client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+async fn handle_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('q'))
+    {
+        return Ok(true);
+    }
+
+    if app.form.is_some() {
+        handle_form_key(app, client, key).await
+    } else {
+        handle_list_key(app, key)
+    }
+}
+
+fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     match key.code {
         KeyCode::Char('q') | KeyCode::Esc => return Ok(true),
         KeyCode::Char('j') | KeyCode::Down => app.select_next(),
         KeyCode::Char('k') | KeyCode::Up => app.select_prev(),
+        KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),
         _ => {}
     }
     Ok(false)
+}
+
+async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+    match key.code {
+        KeyCode::Esc => app.exit_call_form(),
+        KeyCode::Enter => submit_form(app, client).await?,
+        KeyCode::Down => app.move_param(1),
+        KeyCode::Up => app.move_param(-1),
+        KeyCode::Backspace => app.backspace(),
+        KeyCode::Char(c) => app.push_char(c),
+        _ => {}
+    }
+    Ok(false)
+}
+
+async fn submit_form(app: &mut App, client: &mut McpClient) -> Result<()> {
+    let arguments = match app.build_arguments() {
+        Ok(args) => args,
+        Err(err) => {
+            app.set_result(true, err.to_string());
+            return Ok(());
+        }
+    };
+    let tool_name = match app.selected_tool() {
+        Some(tool) => tool.name.clone(),
+        None => return Ok(()),
+    };
+    match client.call_tool(&tool_name, arguments).await {
+        Ok(result) => app.set_result(result.is_error, result.text()),
+        Err(err) => app.set_result(true, format!("{err}")),
+    }
+    Ok(())
 }

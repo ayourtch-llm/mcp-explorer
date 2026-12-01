@@ -2,6 +2,7 @@
 //! No terminal/IO here; rendering lives in `render.rs`.
 
 use crate::mcp::ToolInfo;
+use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamField {
@@ -10,15 +11,34 @@ pub struct ParamField {
     pub type_hint: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct ArgumentError(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallForm {
+    pub params: Vec<ParamField>,
+    pub values: Vec<String>,
+    pub cursor: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallOutcome {
+    pub is_error: bool,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
     pub tools: Vec<ToolInfo>,
     pub selected: usize,
+    pub form: Option<CallForm>,
+    pub result: Option<CallOutcome>,
 }
 
 impl App {
     pub fn new(tools: Vec<ToolInfo>) -> Self {
-        Self { tools, selected: 0 }
+        Self { tools, selected: 0, form: None, result: None }
     }
 
     pub fn selected_tool(&self) -> Option<&ToolInfo> {
@@ -35,6 +55,71 @@ impl App {
         if !self.tools.is_empty() {
             self.selected = (self.selected + self.tools.len() - 1) % self.tools.len();
         }
+    }
+
+    pub fn enter_call_form(&mut self) {
+        if let Some(tool) = self.selected_tool() {
+            let params = self.params_for(tool);
+            let values = vec![String::new(); params.len()];
+            self.form = Some(CallForm { params, values, cursor: 0 });
+        }
+    }
+
+    pub fn enter_call_form_with_params(&mut self, params: Vec<ParamField>) {
+        let values = vec![String::new(); params.len()];
+        self.form = Some(CallForm { params, values, cursor: 0 });
+    }
+
+    pub fn exit_call_form(&mut self) {
+        self.form = None;
+    }
+
+    pub fn move_param(&mut self, delta: isize) {
+        if let Some(form) = &mut self.form {
+            if form.params.is_empty() {
+                return;
+            }
+            form.cursor = (form.cursor as isize + delta).rem_euclid(form.params.len() as isize) as usize;
+        }
+    }
+
+    pub fn push_char(&mut self, ch: char) {
+        if let Some(form) = &mut self.form {
+            if let Some(value) = form.values.get_mut(form.cursor) {
+                value.push(ch);
+            }
+        }
+    }
+
+    pub fn backspace(&mut self) {
+        if let Some(form) = &mut self.form {
+            if let Some(value) = form.values.get_mut(form.cursor) {
+                value.pop();
+            }
+        }
+    }
+
+    pub fn build_arguments(&self) -> Result<Value, ArgumentError> {
+        let Some(form) = &self.form else {
+            return Err(ArgumentError("no call form active".to_string()));
+        };
+        let mut args = serde_json::Map::new();
+        for (index, param) in form.params.iter().enumerate() {
+            let raw = form.values.get(index).map(|s| s.trim().to_string()).unwrap_or_default();
+            if raw.is_empty() {
+                if param.required {
+                    return Err(ArgumentError(format!("missing required parameter: {}", param.name)));
+                }
+                continue;
+            }
+            let value = parse_value(param, &raw)?;
+            args.insert(param.name.clone(), value);
+        }
+        Ok(Value::Object(args))
+    }
+
+    pub fn set_result(&mut self, is_error: bool, text: String) {
+        self.result = Some(CallOutcome { is_error, text });
     }
 
     pub fn params_for(&self, tool: &ToolInfo) -> Vec<ParamField> {
@@ -55,6 +140,26 @@ impl App {
                 type_hint: spec.get("type").and_then(|t| t.as_str()).unwrap_or("string").to_string(),
             })
             .collect()
+    }
+}
+
+fn parse_value(param: &ParamField, raw: &str) -> Result<Value, ArgumentError> {
+    match param.type_hint.as_str() {
+        "integer" | "int" => raw.parse::<i64>().map(|n| Value::from(n)).map_err(|_| {
+            ArgumentError(format!("{}: expected integer, got '{}'", param.name, raw))
+        }),
+        "number" => raw.parse::<f64>().map(|n| Value::from(n)).map_err(|_| {
+            ArgumentError(format!("{}: expected number, got '{}'", param.name, raw))
+        }),
+        "boolean" | "bool" => match raw.to_ascii_lowercase().as_str() {
+            "true" => Ok(Value::Bool(true)),
+            "false" => Ok(Value::Bool(false)),
+            _ => Err(ArgumentError(format!("{}: expected boolean, got '{}'", param.name, raw))),
+        },
+        "object" | "array" => serde_json::from_str::<Value>(raw).map_err(|_| {
+            ArgumentError(format!("{}: expected JSON, got '{}'", param.name, raw))
+        }),
+        _ => Ok(Value::String(raw.to_string())),
     }
 }
 
@@ -154,5 +259,149 @@ mod tests {
         }));
         let params = app.params_for(&t);
         assert_eq!(params[0].type_hint, "string");
+    }
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tool_id(name: &str) -> ToolInfo {
+        ToolInfo { name: name.to_string(), description: None, input_schema: json!({}) }
+    }
+
+    fn app() -> App {
+        let t = tool_id("get_weather");
+        App::new(vec![t])
+    }
+
+    #[test]
+    fn required_param_missing_aborts_with_error() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "city".to_string(), required: true, type_hint: "string".to_string() },
+        ]);
+        let err = app.build_arguments().unwrap_err();
+        assert!(err.to_string().contains("city"), "error: {err}");
+    }
+
+    #[test]
+    fn string_value_passes_through() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "city".to_string(), required: true, type_hint: "string".to_string() },
+        ]);
+        app.push_char('P');
+        app.push_char('a');
+        app.push_char('r');
+        app.push_char('i');
+        app.push_char('s');
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"city": "Paris"}));
+    }
+
+    #[test]
+    fn integer_value_parsed() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "days".to_string(), required: false, type_hint: "integer".to_string() },
+        ]);
+        for c in "5".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"days": 5}));
+    }
+
+    #[test]
+    fn number_value_parsed() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "temp".to_string(), required: false, type_hint: "number".to_string() },
+        ]);
+        for c in "21.5".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"temp": 21.5}));
+    }
+
+    #[test]
+    fn boolean_value_parsed_true() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "flag".to_string(), required: false, type_hint: "boolean".to_string() },
+        ]);
+        for c in "true".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"flag": true}));
+    }
+
+    #[test]
+    fn boolean_value_invalid_is_error() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "flag".to_string(), required: false, type_hint: "boolean".to_string() },
+        ]);
+        for c in "maybe".chars() { app.push_char(c); }
+        let err = app.build_arguments().unwrap_err();
+        assert!(err.to_string().contains("boolean"), "error: {err}");
+    }
+
+    #[test]
+    fn number_value_invalid_is_error() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "temp".to_string(), required: false, type_hint: "number".to_string() },
+        ]);
+        for c in "abc".chars() { app.push_char(c); }
+        let err = app.build_arguments().unwrap_err();
+        assert!(err.to_string().contains("number"), "error: {err}");
+    }
+
+    #[test]
+    fn object_value_parsed_as_json() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "payload".to_string(), required: false, type_hint: "object".to_string() },
+        ]);
+        for c in "{\"a\": 1}".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"payload": {"a": 1}}));
+    }
+
+    #[test]
+    fn object_value_invalid_json_is_error() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "payload".to_string(), required: false, type_hint: "object".to_string() },
+        ]);
+        for c in "{not json}".chars() { app.push_char(c); }
+        let err = app.build_arguments().unwrap_err();
+        assert!(err.to_string().contains("JSON"), "error: {err}");
+    }
+
+    #[test]
+    fn empty_optional_param_is_dropped() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "city".to_string(), required: false, type_hint: "string".to_string() },
+            ParamField { name: "days".to_string(), required: false, type_hint: "integer".to_string() },
+        ]);
+        // only fill second param
+        app.move_param(1);
+        for c in "7".chars() { app.push_char(c); }
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"days": 7}));
+    }
+
+    #[test]
+    fn backspace_removes_last_char() {
+        let mut app = app();
+        app.enter_call_form_with_params(vec![
+            ParamField { name: "city".to_string(), required: true, type_hint: "string".to_string() },
+        ]);
+        for c in "hello".chars() { app.push_char(c); }
+        app.backspace();
+        app.backspace();
+        let args = app.build_arguments().unwrap();
+        assert_eq!(args, json!({"city": "hel"}));
     }
 }

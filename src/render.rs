@@ -66,18 +66,59 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                 lines.push(Line::from(Span::raw(description.clone())));
             }
             lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled("Parameters", Style::default().add_modifier(Modifier::BOLD))));
-            let params = app.params_for(tool);
-            if params.is_empty() {
-                lines.push(Line::from("  (none)"));
+            if let Some(form) = &app.form {
+                lines.push(Line::from(Span::styled("Call", Style::default().add_modifier(Modifier::BOLD))));
+                for (index, (param, value)) in form.params.iter().zip(form.values.iter()).enumerate() {
+                    let marker = if index == form.cursor { "> " } else { "  " };
+                    let style = if index == form.cursor {
+                        Style::default().fg(Color::Black).bg(Color::Yellow)
+                    } else {
+                        Style::default()
+                    };
+                    lines.push(Line::from(vec![
+                        Span::styled(
+                            format!(
+                                "{} {} {:<20} {:<22} {}",
+                                marker,
+                                param_marker(param),
+                                param.name,
+                                param_meta(param),
+                                format!("\"{}\"", value)
+                            ),
+                            style,
+                        ),
+                    ]));
+                }
+                if form.params.is_empty() {
+                    lines.push(Line::from("  (no parameters)"));
+                }
+            } else {
+                lines.push(Line::from(Span::styled("Parameters", Style::default().add_modifier(Modifier::BOLD))));
+                let params = app.params_for(tool);
+                if params.is_empty() {
+                    lines.push(Line::from("  (none)"));
+                }
+                for param in &params {
+                    lines.push(Line::from(format!(
+                        "  {} {:<16} {}",
+                        param_marker(param),
+                        param.name,
+                        param_meta(param)
+                    )));
+                }
             }
-            for param in &params {
-                lines.push(Line::from(format!(
-                    "  {} {:<16} {}",
-                    param_marker(param),
-                    param.name,
-                    param_meta(param)
-                )));
+            if let Some(outcome) = &app.result {
+                lines.push(Line::from(""));
+                let label = if outcome.is_error { "Result (error)" } else { "Result" };
+                let style = if outcome.is_error {
+                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
+                };
+                lines.push(Line::from(Span::styled(label, style)));
+                for text_line in outcome.text.lines() {
+                    lines.push(Line::from(Span::raw(text_line.to_string())));
+                }
             }
         }
         None => {
@@ -102,12 +143,13 @@ fn param_meta(param: &ParamField) -> String {
     format!("{} ({})", param.type_hint, if param.required { "required" } else { "optional" })
 }
 
-fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, _app: &App) {
-    let help = Line::from(vec![Span::styled(
-        "↑/↓ or k/j: navigate   q: quit",
-        Style::default().fg(Color::DarkGray),
-    )]);
-    let footer = Paragraph::new(help);
+fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+    let help = if app.form.is_some() {
+        "↑/↓ params   enter: submit   esc: back   backspace: edit   ctrl+c: quit"
+    } else {
+        "↑/↓ or k/j: navigate   enter/c: call tool   q: quit"
+    };
+    let footer = Paragraph::new(Line::from(Span::styled(help, Style::default().fg(Color::DarkGray))));
     frame.render_widget(footer, area);
 }
 
@@ -174,6 +216,38 @@ mod tests {
         assert!(screen.contains("required"), "screen:\n{screen}");
         assert!(screen.contains("optional"), "screen:\n{screen}");
         assert!(screen.contains("number"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_call_form_with_cursor_and_values() {
+        let mut app = App::new(vec![tool(
+            "get_weather",
+            Some("Weather"),
+            json!({
+                "type": "object",
+                "properties": { "city": {"type": "string"} },
+                "required": ["city"]
+            }),
+        )]);
+        app.enter_call_form();
+        app.push_char('P');
+        app.push_char('a');
+        app.push_char('r');
+        app.push_char('i');
+        app.push_char('s');
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Call"), "screen:\n{screen}");
+        assert!(screen.contains("Paris"), "screen:\n{screen}");
+        assert!(screen.contains("enter: submit"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_result() {
+        let mut app = App::new(vec![tool("t", None, json!({"type": "object", "properties": {}}))]);
+        app.set_result(false, "sunny, 22C".to_string());
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Result"), "screen:\n{screen}");
+        assert!(screen.contains("sunny, 22C"), "screen:\n{screen}");
     }
 
     #[test]
