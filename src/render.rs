@@ -66,7 +66,7 @@ fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         fields
             .iter()
             .enumerate()
-            .map(|(index, field)| result_field_line(field, index == app.field_selected))
+            .map(|(index, node)| result_node_line(node, index == app.field_selected, app.focus == Focus::Result))
             .collect()
     };
     let max_scroll = fields.len().saturating_sub(content_rows);
@@ -77,25 +77,32 @@ fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     frame.render_widget(pane, area);
 }
 
-fn result_title(app: &App) -> &'static str {
+fn result_title(app: &App) -> String {
     match &app.result {
-        Some(outcome) if outcome.is_error => " Result (error) ",
-        Some(_) => " Result ",
-        None => " Result ",
+        Some(outcome) => {
+            let timestamp = crate::tui::utc_timestamp_string(outcome.timestamp);
+            if outcome.is_error {
+                format!(" Result (error) · {timestamp} ")
+            } else {
+                format!(" Result · {timestamp} ")
+            }
+        }
+        None => " Result ".to_string(),
     }
 }
 
-fn result_field_line<'a>(field: &'a crate::tui::ResultField, selected: bool) -> Line<'a> {
+fn result_node_line<'a>(node: &'a crate::tui::TreeNode, selected: bool, focused: bool) -> Line<'a> {
     let marker = if selected { "> " } else { "  " };
-    let marker_style = if selected {
+    let indent = "  ".repeat(node.depth);
+    let marker_style = if selected && focused {
         Style::default().fg(Color::Black).bg(Color::Yellow)
     } else {
         Style::default().fg(Color::DarkGray)
     };
-    let mut spans: Vec<Span> = vec![Span::styled(marker, marker_style)];
-    for hline in highlight_lines(&field.display) {
+    let mut spans: Vec<Span> = vec![Span::styled(marker, marker_style), Span::styled(indent, marker_style)];
+    for hline in highlight_lines(&node.display) {
         for mut span in hline.spans {
-            if selected {
+            if selected && focused {
                 span.style.bg = Some(Color::Yellow);
             }
             spans.push(span);
@@ -110,10 +117,15 @@ fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         .iter()
         .map(|tool| ListItem::new(tool.name.as_str()))
         .collect();
+    let highlight_style = if app.focus == Focus::Tools {
+        Style::default().fg(Color::Black).bg(Color::Yellow)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
     let list = List::new(items)
         .block(Block::default().title(" Methods ").borders(Borders::ALL))
         .highlight_symbol("> ")
-        .highlight_style(Style::default().fg(Color::Black).bg(Color::Yellow));
+        .highlight_style(highlight_style);
     let mut state = ratatui::widgets::ListState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(list, area, &mut state);
 }
@@ -133,7 +145,8 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                 lines.push(Line::from(Span::styled("Call", Style::default().add_modifier(Modifier::BOLD))));
                 for (index, (param, value)) in form.params.iter().zip(form.values.iter()).enumerate() {
                     let marker = if index == form.cursor { "> " } else { "  " };
-                    let style = if index == form.cursor {
+                    let form_focused = app.focus == Focus::Form;
+                    let style = if index == form.cursor && form_focused {
                         Style::default().fg(Color::Black).bg(Color::Yellow)
                     } else {
                         Style::default()
@@ -262,6 +275,16 @@ fn preview_value(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    trait TerminalExt {
+        fn into_terminal(self) -> Terminal<TestBackend>;
+    }
+
+    impl TerminalExt for TestBackend {
+        fn into_terminal(self) -> Terminal<TestBackend> {
+            Terminal::new(self).unwrap()
+        }
+    }
+
     use super::*;
     use crate::tui::App;
     use crate::mcp::ToolInfo;
@@ -383,7 +406,7 @@ mod tests {
         let buffer = terminal.backend().buffer();
         let mut found = false;
         for y in 0..30u16 {
-            for x in 0..100u16 {
+            for x in 30..100u16 {
                 if buffer[(x, y)].symbol() == ">" {
                     assert_eq!(buffer[(x, y)].bg, Color::Yellow);
                     found = true;
@@ -469,6 +492,95 @@ mod tests {
         assert!(screen.contains("big"), "screen:\n{screen}");
         assert!(screen.contains("..."), "screen:\n{screen}");
         assert!(!screen.contains(&"x".repeat(40)), "long value must be truncated");
+    }
+
+    #[test]
+    fn render_result_tree_marks_selected_node() {
+        let mut app = App::new(vec![]);
+        app.set_result(false, r#"{"a":1,"b":{"c":2}}"#.to_string());
+        let c_idx = app.result_fields().iter().position(|n| n.key_display == "\"c\"").unwrap();
+        app.field_selected = c_idx;
+        let screen = render_to_string(&app, 100, 30);
+        let selected_row = screen.lines().find(|l| l.contains(">") && l.contains("\"c\": 2")).expect("selected node row");
+        assert!(selected_row.contains(">"), "selected row must be highlighted: {selected_row}");
+        assert!(selected_row.contains("\"c\""), "selected row shows the node: {selected_row}");
+    }
+
+    #[test]
+    fn render_result_nested_indent_and_keys() {
+        let mut app = App::new(vec![]);
+        app.set_result(false, r#"{"name":"bob","coords":{"lat":1.0}}"#.to_string());
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("\"name\""), "screen:\n{screen}");
+        let lat_row = screen.lines().find(|l| l.contains("\"lat\"")).expect("lat row");
+        assert!(!lat_row.contains("> "), "non-selected row has no marker: {lat_row}");
+    }
+
+    #[test]
+    fn tools_list_not_highlighted_when_not_tools_focus() {
+        let mut app = App::new(vec![tool("get_weather", None, json!({"type": "object"}))]);
+        app.enter_call_form();
+        let mut terminal = TestBackend::new(100, 30).into_terminal();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut found = false;
+        for y in 0..30u16 {
+            for x in 0..30u16 {
+                if buffer[(x, y)].symbol() == ">" {
+                    assert_ne!(buffer[(x, y)].bg, Color::Yellow, "tool list must not be highlighted in form focus");
+                    found = true;
+                }
+            }
+        }
+        assert!(found, "tool list marker not found");
+    }
+
+    #[test]
+    fn form_cursor_not_highlighted_when_focus_left_form() {
+        let mut app = App::new(vec![tool(
+            "get_weather",
+            None,
+            json!({"type": "object", "properties": { "city": {"type": "string"} }, "required": ["city"]}),
+        )]);
+        app.enter_call_form();
+        app.set_result(false, "{\"city\":\"Paris\"}".to_string());
+        assert_eq!(app.focus, Focus::Result);
+        let mut terminal = TestBackend::new(100, 30).into_terminal();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..30u16 {
+            for x in 30..100u16 {
+                if buffer[(x, y)].symbol() == ">" && buffer[(x, y)].bg == Color::Yellow {
+                    panic!("form cursor must not be highlighted in result focus");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn result_node_not_highlighted_when_focus_left_result() {
+        let mut app = App::new(vec![]);
+        app.set_result(false, "{\"name\":\"bob\"}".to_string());
+        app.focus = Focus::Tools;
+        let mut terminal = TestBackend::new(100, 30).into_terminal();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        for y in 0..30u16 {
+            for x in 0..100u16 {
+                if buffer[(x, y)].symbol() == ">" && buffer[(x, y)].bg == Color::Yellow {
+                    panic!("result node must not be highlighted in tools focus");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn result_title_shows_utc_timestamp() {
+        let mut app = App::new(vec![]);
+        let ts = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(12 * 3600 + 34 * 60 + 56);
+        app.set_result_at(false, "ok".to_string(), ts);
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Result · 12:34:56"), "screen:\n{screen}");
     }
 
     #[test]

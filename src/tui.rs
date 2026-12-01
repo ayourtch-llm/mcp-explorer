@@ -5,10 +5,18 @@ use crate::mcp::ToolInfo;
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResultField {
-    pub key: String,
-    pub value: String,
+pub enum PathElem {
+    Key(String),
+    Index(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeNode {
+    pub path: Vec<PathElem>,
+    pub key_display: String,
     pub display: String,
+    pub value: String,
+    pub depth: usize,
 }
 
 fn inline_value(value: &Value) -> String {
@@ -26,47 +34,78 @@ fn inline_value(value: &Value) -> String {
     }
 }
 
-pub fn fields_for_result(text: &str) -> Vec<ResultField> {
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
-        match value {
-            Value::Object(map) => {
-                return map
-                    .iter()
-                    .map(|(key, val)| ResultField {
-                        key: key.clone(),
-                        value: field_value(val),
-                        display: format!("\"{}\": {}", key, inline_value(val)),
-                    })
-                    .collect();
-            }
-            Value::Array(items) => {
-                return items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, val)| ResultField {
-                        key: format!("[{index}]"),
-                        value: field_value(val),
-                        display: format!("[{index}]: {}", inline_value(val)),
-                    })
-                    .collect();
-            }
-            other => {
-                let value = field_value(&other);
-                return vec![ResultField { key: String::new(), value: value.clone(), display: value }];
-            }
-        }
-    }
-    text.lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| ResultField { key: String::new(), value: line.to_string(), display: line.to_string() })
-        .collect()
-}
-
-fn field_value(val: &Value) -> String {
+fn node_value(val: &Value) -> String {
     match val {
         Value::String(s) => s.clone(),
         other => other.to_string(),
     }
+}
+
+fn push_node(nodes: &mut Vec<TreeNode>, path: &[PathElem], key_display: String, value: &Value, depth: usize) {
+    let display = format!("{key_display}: {}", inline_value(value));
+    nodes.push(TreeNode {
+        path: path.to_vec(),
+        key_display,
+        display,
+        value: node_value(value),
+        depth,
+    });
+}
+
+pub fn tree_for_result(text: &str) -> Vec<TreeNode> {
+    if let Ok(value) = serde_json::from_str::<Value>(text) {
+        let mut nodes = Vec::new();
+        collect_tree_nodes(&value, Vec::new(), 0, &mut nodes);
+        if !nodes.is_empty() {
+            return nodes;
+        }
+        // scalar root: show a single root node
+        let display = node_value(&value);
+        return vec![TreeNode { path: Vec::new(), key_display: String::new(), display: display.clone(), value: display, depth: 0 }];
+    }
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| TreeNode {
+            path: Vec::new(),
+            key_display: String::new(),
+            display: line.to_string(),
+            value: line.to_string(),
+            depth: 0,
+        })
+        .collect()
+}
+
+fn collect_tree_nodes(value: &Value, path: Vec<PathElem>, depth: usize, nodes: &mut Vec<TreeNode>) {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map {
+                let mut child_path = path.clone();
+                child_path.push(PathElem::Key(key.clone()));
+                push_node(nodes, &child_path, format!("\"{}\"", key), val, depth);
+                collect_tree_nodes(val, child_path, depth + 1, nodes);
+            }
+        }
+        Value::Array(items) => {
+            for (index, val) in items.iter().enumerate() {
+                let mut child_path = path.clone();
+                child_path.push(PathElem::Index(index));
+                push_node(nodes, &child_path, format!("[{index}]"), val, depth);
+                collect_tree_nodes(val, child_path, depth + 1, nodes);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn utc_timestamp_string(timestamp: std::time::SystemTime) -> String {
+    let secs = timestamp
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let hours = (secs / 3600) % 24;
+    let minutes = (secs / 60) % 60;
+    let seconds = secs % 60;
+    format!("{hours:02}:{minutes:02}:{seconds:02}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +137,7 @@ pub struct CallForm {
 pub struct CallOutcome {
     pub is_error: bool,
     pub text: String,
+    pub timestamp: std::time::SystemTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,29 +221,20 @@ impl App {
         self.status = None;
     }
 
-    pub fn result_fields(&self) -> Vec<ResultField> {
+    pub fn result_fields(&self) -> Vec<TreeNode> {
         match &self.result {
-            Some(outcome) => fields_for_result(&outcome.text),
+            Some(outcome) => tree_for_result(&outcome.text),
             None => Vec::new(),
         }
     }
 
-    pub fn selected_field_value(&self) -> Option<String> {
+    pub fn selected_node_value(&self) -> Option<String> {
         let fields = self.result_fields();
         if fields.is_empty() {
             return None;
         }
         let index = self.field_selected.min(fields.len() - 1);
-        fields.get(index).map(|field| field.value.clone())
-    }
-
-    pub fn selected_field_display(&self) -> Option<String> {
-        let fields = self.result_fields();
-        if fields.is_empty() {
-            return None;
-        }
-        let index = self.field_selected.min(fields.len() - 1);
-        fields.get(index).map(|field| field.display.clone())
+        fields.get(index).map(|node| node.value.clone())
     }
 
     pub fn move_field(&mut self, delta: isize) {
@@ -247,7 +278,7 @@ impl App {
             self.status = Some("accumulator name cannot be empty".to_string());
             return;
         }
-        let value = self.selected_field_value().unwrap_or_default();
+        let value = self.selected_node_value().unwrap_or_default();
         if let Some(existing) = self.accumulators.iter_mut().find(|acc| acc.name == name) {
             existing.value = value;
         } else {
@@ -370,7 +401,11 @@ impl App {
     }
 
     pub fn set_result(&mut self, is_error: bool, text: String) {
-        self.result = Some(CallOutcome { is_error, text });
+        self.set_result_at(is_error, text, std::time::SystemTime::now());
+    }
+
+    pub fn set_result_at(&mut self, is_error: bool, text: String, timestamp: std::time::SystemTime) {
+        self.result = Some(CallOutcome { is_error, text, timestamp });
         self.focus = Focus::Result;
         self.field_selected = 0;
         self.result_scroll = 0;
@@ -414,6 +449,21 @@ fn parse_value(param: &ParamField, raw: &str) -> Result<Value, ArgumentError> {
             ArgumentError(format!("{}: expected JSON, got '{}'", param.name, raw))
         }),
         _ => Ok(Value::String(raw.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod timestamp_tests {
+    use super::*;
+
+    #[test]
+    fn utc_timestamp_formats_correct_clock() {
+        let ts = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(3661);
+        assert_eq!(utc_timestamp_string(ts), "01:01:01");
+        let ts = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(0);
+        assert_eq!(utc_timestamp_string(ts), "00:00:00");
+        let ts = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(25 * 3600 + 5 * 60 + 9);
+        assert_eq!(utc_timestamp_string(ts), "01:05:09");
     }
 }
 
@@ -705,6 +755,72 @@ mod tests {
     }
 
     #[test]
+    fn tree_view_counts_nodes_and_tracks_depth() {
+        let mut app = app_with(vec![]);
+        app.set_result(false, r#"{"name":"bob","coords":{"lat":1.0,"lng":2.0},"tags":["a","b"]}"#.to_string());
+        let nodes = app.result_fields();
+        assert_eq!(nodes.len(), 7, "nodes: {:?}", nodes);
+        let coords_idx = nodes.iter().position(|n| n.key_display == "\"coords\"").unwrap();
+        assert_eq!(nodes[coords_idx].depth, 0);
+        let lat_idx = nodes.iter().position(|n| n.key_display == "\"lat\"").unwrap();
+        assert_eq!(nodes[lat_idx].depth, 1);
+        let tags_idx = nodes.iter().position(|n| n.key_display == "\"tags\"").unwrap();
+        assert_eq!(nodes[tags_idx].depth, 0);
+        let a_idx = nodes.iter().position(|n| n.path.last() == Some(&PathElem::Index(0))).unwrap();
+        assert_eq!(nodes[a_idx].depth, 1);
+    }
+
+    #[test]
+    fn accumulate_node_inside_vector() {
+        let mut app = app_with(vec![]);
+        app.set_result(false, r#"{"name":"bob","tags":["alpha","beta"]}"#.to_string());
+        // navigate to the [0] element of tags
+        assert_eq!(app.field_selected, 0);
+        app.move_field(1); // "name" is 0, now tags is 1? order: name, tags
+        // find index of [0] via node order
+        let nodes = app.result_fields();
+        let zero_idx = nodes.iter().position(|n| n.display.contains("[0]")).unwrap();
+        app.field_selected = zero_idx;
+        app.open_accumulate_prompt();
+        for c in "vec-item".chars() { app.prompt_push_char(c); }
+        app.prompt_confirm();
+        let accumulator = app.accumulators.iter().find(|a| a.name == "vec-item").unwrap();
+        assert_eq!(accumulator.value, "alpha");
+    }
+
+    #[test]
+    fn accumulate_nested_object_node() {
+        let mut app = app_with(vec![]);
+        app.set_result(false, r#"{"name":"bob","coords":{"lat":1.0}}"#.to_string());
+        let coords_idx = app.result_fields().iter().position(|n| n.display.contains("coords")).unwrap();
+        app.field_selected = coords_idx;
+        app.open_accumulate_prompt();
+        for c in "coords".chars() { app.prompt_push_char(c); }
+        app.prompt_confirm();
+        let accumulator = app.accumulators.iter().find(|a| a.name == "coords").unwrap();
+        assert!(accumulator.value.contains("lat"), "value: {}", accumulator.value);
+    }
+
+    #[test]
+    fn accumulate_root_scalar() {
+        let mut app = app_with(vec![]);
+        app.set_result(false, "42".to_string());
+        app.open_accumulate_prompt();
+        for c in "answer".chars() { app.prompt_push_char(c); }
+        app.prompt_confirm();
+        assert_eq!(app.accumulators[0].value, "42");
+    }
+
+    #[test]
+    fn tree_node_paths_track_path() {
+        let mut app = app_with(vec![]);
+        app.set_result(false, r#"{"tags":[{"name":"alpha"}]}"#.to_string());
+        let nodes = app.result_fields();
+        let path = nodes[1].path.clone();
+        assert_eq!(path, vec![PathElem::Key("tags".to_string()), PathElem::Index(0)]);
+    }
+
+    #[test]
     fn selecting_tool_resets_result_and_scroll() {
         let mut app = app_with(vec![
             tool("a", json!({"type": "object"})),
@@ -963,3 +1079,4 @@ mod argument_tests {
         assert_eq!(args, json!({"city": "hel"}));
     }
 }
+

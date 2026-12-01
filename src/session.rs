@@ -97,7 +97,8 @@ fn handle_result_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     match key.code {
         KeyCode::Char('q') => return Ok(true),
         KeyCode::Esc | KeyCode::Enter => {
-            app.focus = if app.form.is_some() { Focus::Form } else { Focus::Tools };
+            app.exit_call_form();
+            app.focus = Focus::Tools;
         }
         KeyCode::Char('a') => app.open_accumulate_prompt(),
         KeyCode::Down | KeyCode::Char('j') => app.move_field(1),
@@ -393,6 +394,31 @@ mod tests {
         assert_eq!(app.picker_current_index(), Some(1));
         handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
         assert_eq!(app.picker_current_index(), Some(0));
+    }
+
+    #[tokio::test]
+    async fn esc_in_result_focus_closes_form_and_returns_to_tools() {
+        let mut app = app();
+        app.set_result(false, "{\"a\":1}".to_string());
+        assert_eq!(app.focus, Focus::Result);
+        app.enter_call_form();
+        assert_eq!(app.focus, Focus::Form);
+        // re-enter result focus like the submit path does
+        app.set_result(false, "{\"a\":1}".to_string());
+        assert_eq!(app.focus, Focus::Result);
+        let mut client = client();
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap());
+        assert!(app.form.is_none());
+        assert_eq!(app.focus, Focus::Tools);
+    }
+
+    #[tokio::test]
+    async fn esc_in_result_focus_without_form_returns_to_tools() {
+        let mut app = app();
+        app.set_result(false, "{\"a\":1}".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap();
+        assert_eq!(app.focus, Focus::Tools);
     }
 
     #[tokio::test]
