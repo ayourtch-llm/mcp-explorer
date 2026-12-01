@@ -640,6 +640,18 @@ mod tests {
     }
 
     #[test]
+    fn render_shows_error_result_with_error_title() {
+        let mut app = App::new(vec![]);
+        let mut ts = std::time::SystemTime::UNIX_EPOCH;
+        ts += std::time::Duration::from_secs(7 * 3600 + 3 * 60 + 42);
+        app.set_result_at(true, "boom".to_string(), ts);
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Result (error)"), "screen:\n{screen}");
+        assert!(screen.contains("07:03:42"), "screen:\n{screen}");
+        assert!(screen.contains("boom"), "screen:\n{screen}");
+    }
+
+    #[test]
     fn render_with_no_tools_shows_empty_message() {
         let app = App::new(vec![]);
         let screen = render_to_string(&app, 100, 30);
