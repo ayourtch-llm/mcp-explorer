@@ -41,15 +41,24 @@ async fn event_loop(
     client: &mut McpClient,
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
 ) -> Result<()> {
+    let mut needs_draw = true;
     loop {
-        terminal.draw(|frame| render(frame, app))?;
+        if needs_draw {
+            terminal.draw(|frame| render(frame, app))?;
+            needs_draw = false;
+        }
 
         if event::poll(Duration::from_millis(100))? {
-            if let Event::Key(key) = event::read()? {
-                if handle_key(app, client, key).await? {
-                    return Ok(());
+            match event::read()? {
+                Event::Key(key) => {
+                    if handle_key(app, client, key).await? {
+                        return Ok(());
+                    }
                 }
+                Event::Resize(..) => {}
+                _ => {}
             }
+            needs_draw = true;
         }
     }
 }
