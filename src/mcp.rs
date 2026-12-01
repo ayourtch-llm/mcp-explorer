@@ -44,6 +44,37 @@ impl ToolInfo {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentBlock {
+    pub kind: String,
+    pub text: Option<String>,
+}
+
+impl ContentBlock {
+    fn from_value(v: &Value) -> Self {
+        let kind = v["type"].as_str().unwrap_or("unknown").to_string();
+        let text = v["text"].as_str().map(String::from);
+        Self { kind, text }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallToolResult {
+    pub content: Vec<ContentBlock>,
+    pub is_error: bool,
+}
+
+impl CallToolResult {
+    pub fn text(&self) -> String {
+        self.content
+            .iter()
+            .filter(|b| b.kind == "text")
+            .filter_map(|b| b.text.as_deref())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 pub struct McpClient {
     url: String,
     http: reqwest::Client,
@@ -167,6 +198,17 @@ impl McpClient {
             .map(|arr| arr.iter().filter_map(ToolInfo::from_value).collect())
             .unwrap_or_default();
         Ok(tools)
+    }
+
+    pub async fn call_tool(&mut self, name: &str, arguments: Value) -> Result<CallToolResult, McpError> {
+        let params = json!({"name": name, "arguments": arguments});
+        let result = self.request("tools/call", params).await?;
+        let content = result["content"]
+            .as_array()
+            .map(|arr| arr.iter().map(ContentBlock::from_value).collect())
+            .unwrap_or_default();
+        let is_error = result["isError"].as_bool().unwrap_or(false);
+        Ok(CallToolResult { content, is_error })
     }
 }
 
@@ -464,5 +506,131 @@ mod tests {
         let mut client = McpClient::new(&url);
         let tools = client.list_tools().await.unwrap();
         assert!(tools.is_empty());
+    }
+
+    #[tokio::test]
+    async fn call_tool_returns_text_content() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .and(body_json(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": { "name": "get_weather", "arguments": {"city": "Paris"} }
+            })))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "content": [
+                                {"type": "text", "text": "sunny, 22C"}
+                            ],
+                            "isError": false
+                        }
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let result = client.call_tool("get_weather", json!({"city": "Paris"})).await.unwrap();
+        assert_eq!(result.text(), "sunny, 22C");
+        assert!(!result.is_error);
+    }
+
+    #[tokio::test]
+    async fn call_tool_joins_multiple_text_blocks() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "content": [
+                                {"type": "text", "text": "line 1"},
+                                {"type": "text", "text": "line 2"}
+                            ],
+                            "isError": false
+                        }
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let result = client.call_tool("echo", json!({})).await.unwrap();
+        assert_eq!(result.text(), "line 1\nline 2");
+    }
+
+    #[tokio::test]
+    async fn call_tool_marks_error_result() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "result": {
+                            "content": [
+                                {"type": "text", "text": "tool failed"}
+                            ],
+                            "isError": true
+                        }
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let result = client.call_tool("broken", json!({})).await.unwrap();
+        assert!(result.is_error);
+        assert_eq!(result.text(), "tool failed");
+    }
+
+    #[tokio::test]
+    async fn call_tool_surfaces_rpc_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/mcp"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/json")
+                    .set_body_json(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "error": {"code": -32602, "message": "Unknown tool: nope"}
+                    })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let url = format!("{}/mcp", server.uri());
+        let mut client = McpClient::new(&url);
+        let err = client.call_tool("nope", json!({})).await.unwrap_err();
+        match err {
+            McpError::Rpc { code, message } => {
+                assert_eq!(code, -32602);
+                assert_eq!(message, "Unknown tool: nope");
+            }
+            other => panic!("expected Rpc error, got {other:?}"),
+        }
     }
 }
