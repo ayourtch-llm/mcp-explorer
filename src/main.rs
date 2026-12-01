@@ -1,5 +1,6 @@
 mod cli;
 mod mcp;
+mod json_view;
 mod render;
 mod session;
 mod tui;

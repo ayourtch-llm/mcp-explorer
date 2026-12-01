@@ -2,7 +2,7 @@
 
 use crate::mcp::{McpClient, ToolInfo};
 use crate::render::render;
-use crate::tui::App;
+use crate::tui::{App, Focus};
 use anyhow::{Context, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
@@ -70,25 +70,106 @@ async fn handle_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Res
         return Ok(true);
     }
 
-    if app.form.is_some() {
+    if app.prompt_name.is_some() {
+        handle_prompt_key(app, key);
+        return Ok(false);
+    }
+    if app.picker_open {
+        handle_picker_key(app, key);
+        return Ok(false);
+    }
+    if app.form.is_some() && app.focus == Focus::Form {
         handle_form_key(app, client, key).await
+    } else if app.focus == Focus::Result {
+        handle_result_key(app, key)
     } else {
         handle_list_key(app, key)
     }
 }
 
+fn handle_result_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('a') | KeyCode::Char('A'))
+    {
+        app.open_accumulate_prompt();
+        return Ok(false);
+    }
+    match key.code {
+        KeyCode::Char('q') => return Ok(true),
+        KeyCode::Esc | KeyCode::Enter => {
+            app.focus = if app.form.is_some() { Focus::Form } else { Focus::Tools };
+        }
+        KeyCode::Char('a') => app.open_accumulate_prompt(),
+        KeyCode::Down | KeyCode::Char('j') => app.move_field(1),
+        KeyCode::Up | KeyCode::Char('k') => app.move_field(-1),
+        KeyCode::PageUp => app.scroll_result(-1),
+        KeyCode::PageDown => app.scroll_result(1),
+        _ => {}
+    }
+    Ok(false)
+}
+
+fn handle_prompt_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => app.prompt_cancel(),
+        KeyCode::Enter => app.prompt_confirm(),
+        KeyCode::Backspace => app.prompt_backspace(),
+        KeyCode::Char(c) => app.prompt_push_char(c),
+        _ => {}
+    }
+}
+
+fn handle_picker_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => app.close_picker(),
+        KeyCode::Enter => {
+            app.fill_current_param_from_picker();
+        }
+        KeyCode::Down | KeyCode::Char('j') => app.picker_move(1),
+        KeyCode::Up | KeyCode::Char('k') => app.picker_move(-1),
+        _ => {}
+    }
+}
+
 fn handle_list_key(app: &mut App, key: KeyEvent) -> Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('a') | KeyCode::Char('A'))
+    {
+        app.open_accumulate_prompt();
+        return Ok(false);
+    }
     match key.code {
         KeyCode::Char('q') | KeyCode::Esc => return Ok(true),
         KeyCode::Char('j') | KeyCode::Down => app.select_next(),
         KeyCode::Char('k') | KeyCode::Up => app.select_prev(),
         KeyCode::Enter | KeyCode::Char('c') => app.enter_call_form(),
+        KeyCode::Char('a') => app.open_accumulate_prompt(),
+        KeyCode::PageUp => app.scroll_result(-1),
+        KeyCode::PageDown => app.scroll_result(1),
         _ => {}
     }
     Ok(false)
 }
 
 async fn handle_form_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Result<bool> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        if matches!(key.code, KeyCode::Char('a') | KeyCode::Char('A')) {
+            app.open_accumulate_prompt();
+            return Ok(false);
+        }
+        if matches!(key.code, KeyCode::Char('f') | KeyCode::Char('F')) {
+            app.open_picker();
+            return Ok(false);
+        }
+    }
+    if key.code == KeyCode::PageDown {
+        app.scroll_result(1);
+        return Ok(false);
+    }
+    if key.code == KeyCode::PageUp {
+        app.scroll_result(-1);
+        return Ok(false);
+    }
     match key.code {
         KeyCode::Esc => app.exit_call_form(),
         KeyCode::Enter => submit_form(app, client).await?,
@@ -194,6 +275,134 @@ mod tests {
         let mut client = client();
         assert!(!handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap());
         assert!(app.form.is_some());
+    }
+
+    #[tokio::test]
+    async fn accumulate_prompt_opens_on_a_in_list_mode() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        assert!(app.prompt_name.is_some());
+    }
+
+    #[tokio::test]
+    async fn accumulate_without_result_shows_status() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        assert!(app.prompt_name.is_none());
+        assert_eq!(app.status.as_deref(), Some("no result to accumulate"));
+    }
+
+    #[tokio::test]
+    async fn ctrl_a_accumulates_in_form_mode() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, ctrl_key('a')).await.unwrap();
+        assert!(app.prompt_name.is_some());
+    }
+
+    #[tokio::test]
+    async fn ctrl_a_and_a_both_open_accumulate_prompt() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, ctrl_key('a')).await.unwrap();
+        assert!(app.prompt_name.is_some());
+    }
+
+    #[tokio::test]
+    async fn prompt_confirm_creates_accumulator() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('n'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert_eq!(app.accumulators.len(), 1);
+        assert_eq!(app.accumulators[0].name, "na");
+        assert_eq!(app.accumulators[0].value, "result-text");
+    }
+
+    #[tokio::test]
+    async fn prompt_esc_cancels() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Esc)).await.unwrap();
+        assert!(app.prompt_name.is_none());
+        assert!(app.accumulators.is_empty());
+    }
+
+    #[tokio::test]
+    async fn ctrl_f_opens_picker_in_form_mode() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        // no accumulators yet: status + picker stays closed
+        handle_key(&mut app, &mut client, ctrl_key('f')).await.unwrap();
+        assert!(!app.picker_open);
+        assert_eq!(app.status.as_deref(), Some("no accumulators to fill from"));
+    }
+
+    #[tokio::test]
+    async fn picker_enter_fills_and_closes() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        // accumulate one slot
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('s'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert_eq!(app.accumulators.len(), 1);
+        // back to tools, then open the call form
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, ctrl_key('f')).await.unwrap();
+        assert!(app.picker_open);
+        assert!(!handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap());
+        assert!(!app.picker_open);
+        let form = app.form.as_ref().unwrap();
+        assert_eq!(form.values[0], "result-text");
+    }
+
+    #[tokio::test]
+    async fn picker_lists_accumulators_with_wrap() {
+        let mut app = app();
+        app.set_result(false, "result-text".to_string());
+        let mut client = client();
+        // accumulate two slots
+        for name in ["first", "second"] {
+            handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+            for c in name.chars() {
+                handle_key(&mut app, &mut client, key(KeyCode::Char(c))).await.unwrap();
+            }
+            handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        }
+        // back to tools, then open the call form
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        handle_key(&mut app, &mut client, ctrl_key('f')).await.unwrap();
+        assert_eq!(app.picker_current_index(), Some(0));
+        handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
+        assert_eq!(app.picker_current_index(), Some(1));
+        handle_key(&mut app, &mut client, key(KeyCode::Down)).await.unwrap();
+        assert_eq!(app.picker_current_index(), Some(0));
+    }
+
+    #[tokio::test]
+    async fn page_down_scrolls_details_in_list_mode() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::PageDown)).await.unwrap();
+        assert_eq!(app.result_scroll, 1);
+        handle_key(&mut app, &mut client, key(KeyCode::PageUp)).await.unwrap();
+        assert_eq!(app.result_scroll, 0);
     }
 
     #[tokio::test]

@@ -1,11 +1,14 @@
 //! ratatui rendering (pure; content comes from `App`).
 
-use crate::tui::{App, ParamField};
+use crate::json_view::highlight_lines;
+use crate::tui::{App, Focus, ParamField};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
 use ratatui::Frame;
+
+pub const RESULT_PANEL_HEIGHT: u16 = 11;
 
 pub fn render(frame: &mut Frame, app: &App) {
     let chunks = Layout::default()
@@ -13,13 +16,16 @@ pub fn render(frame: &mut Frame, app: &App) {
         .constraints([
             Constraint::Length(3),
             Constraint::Min(1),
+            Constraint::Length(RESULT_PANEL_HEIGHT),
             Constraint::Length(1),
         ])
         .split(frame.area());
 
     render_header(frame, chunks[0], app);
     render_body(frame, chunks[1], app);
-    render_footer(frame, chunks[2], app);
+    render_result(frame, chunks[2], app);
+    render_footer(frame, chunks[3], app);
+    render_modals(frame, app);
 }
 
 fn render_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
@@ -39,6 +45,63 @@ fn render_body(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
 
     render_tools(frame, columns[0], app);
     render_details(frame, columns[1], app);
+}
+
+fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
+    let block = Block::default().title(result_title(app)).borders(Borders::ALL);
+    let content_rows = area.height.saturating_sub(2) as usize;
+    let fields = app.result_fields();
+    let lines: Vec<Line> = if fields.is_empty() {
+        match &app.result {
+            Some(outcome) => vec![Line::from(Span::styled(
+                outcome.text.clone(),
+                Style::default().fg(Color::DarkGray),
+            ))],
+            None => vec![Line::from(Span::styled(
+                "No result yet — call a tool (Enter/c)",
+                Style::default().fg(Color::DarkGray),
+            ))],
+        }
+    } else {
+        fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| result_field_line(field, index == app.field_selected))
+            .collect()
+    };
+    let max_scroll = fields.len().saturating_sub(content_rows);
+    let scroll = app.result_scroll.min(max_scroll);
+    let pane = Paragraph::new(lines)
+        .block(block)
+        .scroll((scroll as u16, 0));
+    frame.render_widget(pane, area);
+}
+
+fn result_title(app: &App) -> &'static str {
+    match &app.result {
+        Some(outcome) if outcome.is_error => " Result (error) ",
+        Some(_) => " Result ",
+        None => " Result ",
+    }
+}
+
+fn result_field_line<'a>(field: &'a crate::tui::ResultField, selected: bool) -> Line<'a> {
+    let marker = if selected { "> " } else { "  " };
+    let marker_style = if selected {
+        Style::default().fg(Color::Black).bg(Color::Yellow)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    let mut spans: Vec<Span> = vec![Span::styled(marker, marker_style)];
+    for hline in highlight_lines(&field.display) {
+        for mut span in hline.spans {
+            if selected {
+                span.style.bg = Some(Color::Yellow);
+            }
+            spans.push(span);
+        }
+    }
+    Line::from(spans)
 }
 
 fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
@@ -107,19 +170,6 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                     )));
                 }
             }
-            if let Some(outcome) = &app.result {
-                lines.push(Line::from(""));
-                let label = if outcome.is_error { "Result (error)" } else { "Result" };
-                let style = if outcome.is_error {
-                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
-                };
-                lines.push(Line::from(Span::styled(label, style)));
-                for text_line in outcome.text.lines() {
-                    lines.push(Line::from(Span::raw(text_line.to_string())));
-                }
-            }
         }
         None => {
             lines.push(Line::from("No tools available."));
@@ -144,13 +194,70 @@ fn param_meta(param: &ParamField) -> String {
 }
 
 fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
-    let help = if app.form.is_some() {
-        "↑/↓ params   enter: submit   esc: back   backspace: edit   ctrl+c: quit"
+    let (text, style) = if let Some(status) = &app.status {
+        (status.clone(), Style::default().fg(Color::Yellow))
+    } else if app.prompt_name.is_some() {
+        ("type to edit · enter: confirm · esc: cancel".to_string(), Style::default().fg(Color::DarkGray))
+    } else if app.picker_open {
+        ("↑/↓: pick · enter: use · esc: cancel".to_string(), Style::default().fg(Color::DarkGray))
+    } else if app.focus == Focus::Form {
+        ("↑/↓ params   enter: submit   esc: back   ctrl+a: accumulate field   ctrl+f: fill from accumulator   ctrl+c: quit".to_string(), Style::default().fg(Color::DarkGray))
+    } else if app.focus == Focus::Result {
+        ("↑/↓ fields   PgUp/PgDn: scroll   a: accumulate field   esc/enter: back   q: quit".to_string(), Style::default().fg(Color::DarkGray))
     } else {
-        "↑/↓ or k/j: navigate   enter/c: call tool   q: quit"
+        ("↑/↓ or k/j: navigate   PgUp/PgDn: scroll result   a: accumulate field   enter/c: call tool   q: quit".to_string(), Style::default().fg(Color::DarkGray))
     };
-    let footer = Paragraph::new(Line::from(Span::styled(help, Style::default().fg(Color::DarkGray))));
+    let footer = Paragraph::new(Line::from(Span::styled(text, style)));
     frame.render_widget(footer, area);
+}
+
+fn render_modals(frame: &mut Frame, app: &App) {
+    if let Some(name) = &app.prompt_name {
+        render_modal(frame, " Accumulate ", 72, 3, vec![Line::from(vec![
+            Span::raw("name: "),
+            Span::styled(format!("\"{name}_\""), Style::default().fg(Color::Cyan)),
+        ])]);
+    }
+    if app.picker_open {
+        let height = (app.accumulators.len() + 3).min(12) as u16;
+        let mut body: Vec<Line> = vec![];
+        for (index, accumulator) in app.accumulators.iter().enumerate() {
+            let marker = if index == app.picker_cursor { "> " } else { "  " };
+            let style = if index == app.picker_cursor {
+                Style::default().fg(Color::Black).bg(Color::Yellow)
+            } else {
+                Style::default()
+            };
+            body.push(Line::from(vec![Span::styled(
+                format!("{marker}{:<16} {}", accumulator.name, preview_value(&accumulator.value)),
+                style,
+            )]));
+        }
+        render_modal(frame, " Accumulators ", 72, height, body);
+    }
+}
+
+fn render_modal(frame: &mut Frame, title: &str, width_pct: u16, height: u16, body: Vec<Line>) {
+    let area = frame.area();
+    let width = ((area.width as u32 * width_pct as u32 / 100) as u16).max(20);
+    let height = height.min(area.height.saturating_sub(1));
+    let x = (area.width.saturating_sub(width)) / 2;
+    let y = (area.height.saturating_sub(height)) / 2;
+    let rect = ratatui::layout::Rect::new(x, y, width, height);
+    let modal = Paragraph::new(body)
+        .block(Block::default().title(title).borders(Borders::ALL).style(Style::default().bg(Color::Black)))
+        .wrap(ratatui::widgets::Wrap { trim: false });
+    frame.render_widget(modal, rect);
+}
+
+fn preview_value(value: &str) -> String {
+    let single_line = value.replace('\n', " ");
+    if single_line.chars().count() > 40 {
+        let truncated: String = single_line.chars().take(37).collect();
+        format!("{truncated}...")
+    } else {
+        single_line
+    }
 }
 
 #[cfg(test)]
@@ -284,6 +391,84 @@ mod tests {
             }
         }
         assert!(found, "cursor marker not found");
+    }
+
+    #[test]
+    fn render_scrolls_result_block() {
+        let mut lines = vec!["{".to_string()];
+        for i in 0..30 {
+            let comma = if i == 29 { "" } else { "," };
+            lines.push(format!("  \"k{:02}\": {}{}", i, i, comma));
+        }
+        lines.push("}".to_string());
+        let result_text = lines.join("\n");
+
+        let mut app = App::new(vec![tool("t", None, json!({"type": "object", "properties": {}}))]);
+        app.set_result(false, result_text);
+
+        let screen_top = render_to_string(&app, 60, 20);
+        assert!(screen_top.contains("k00"), "screen:\n{screen_top}");
+
+        app.result_scroll = 10;
+        let screen_scrolled = render_to_string(&app, 60, 20);
+        assert!(!screen_scrolled.contains("k00"), "k00 should be scrolled off:\n{screen_scrolled}");
+        assert!(screen_scrolled.contains("k15") || screen_scrolled.contains("k20"), "screen:\n{screen_scrolled}");
+    }
+
+    #[test]
+    fn render_scroll_clamps_to_content() {
+        let mut app = App::new(vec![tool("t", None, json!({"type": "object", "properties": {}}))]);
+        app.set_result(false, "short".to_string());
+        app.result_scroll = 100;
+        // must not panic, and content should be clamped to the last line
+        let screen = render_to_string(&app, 60, 20);
+        assert!(screen.contains("short"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_status_line_in_footer() {
+        let mut app = App::new(vec![]);
+        app.status = Some("no result to accumulate".to_string());
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("no result to accumulate"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_prompt_modal_with_typed_name() {
+        let mut app = App::new(vec![]);
+        app.prompt_name = Some("my-acc".to_string());
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Accumulate"), "screen:\n{screen}");
+        assert!(screen.contains("my-acc"), "screen:\n{screen}");
+    }
+
+    #[test]
+    fn render_shows_picker_modal_with_accumulators() {
+        let mut app = App::new(vec![]);
+        app.accumulators = vec![
+            crate::tui::Accumulator { name: "first".to_string(), value: "v1".to_string() },
+            crate::tui::Accumulator { name: "second".to_string(), value: "v2".to_string() },
+        ];
+        app.picker_open = true;
+        app.picker_cursor = 1;
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("Accumulators"), "screen:\n{screen}");
+        assert!(screen.contains("first"), "screen:\n{screen}");
+        assert!(screen.contains("second"), "screen:\n{screen}");
+        let second_row = screen.lines().find(|l| l.contains("second")).expect("second row");
+        assert!(second_row.contains(">"), "cursor must be on second row: {second_row}");
+    }
+
+    #[test]
+    fn render_shows_preview_truncated_for_long_values() {
+        let mut app = App::new(vec![]);
+        let long = "x".repeat(80);
+        app.accumulators = vec![crate::tui::Accumulator { name: "big".to_string(), value: long }];
+        app.picker_open = true;
+        let screen = render_to_string(&app, 100, 30);
+        assert!(screen.contains("big"), "screen:\n{screen}");
+        assert!(screen.contains("..."), "screen:\n{screen}");
+        assert!(!screen.contains(&"x".repeat(40)), "long value must be truncated");
     }
 
     #[test]
