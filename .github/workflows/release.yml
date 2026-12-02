@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to upload assets to (e.g. v0.1.0). Leave empty to skip publishing.'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -30,7 +35,9 @@ jobs:
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - run: tar -czf mcp-explorer-linux-${{ matrix.name }}.tar.gz -C target/${{ matrix.target }}/release mcp-explorer
       - uses: softprops/action-gh-release@v2
+        if: ${{ github.ref_type == 'tag' || github.event.inputs.tag != '' }}
         with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || github.event.inputs.tag }}
           files: mcp-explorer-linux-${{ matrix.name }}.tar.gz
 
   macos:
@@ -62,5 +69,7 @@ jobs:
         run: tar -czf mcp-explorer-macos-${{ matrix.name }}.tar.gz -C target/${{ matrix.target }}/release mcp-explorer
       - name: Publish to release
         uses: softprops/action-gh-release@v2
+        if: ${{ github.ref_type == 'tag' || github.event.inputs.tag != '' }}
         with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || github.event.inputs.tag }}
           files: mcp-explorer-macos-${{ matrix.name }}.tar.gz
