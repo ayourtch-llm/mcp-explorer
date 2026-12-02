@@ -24,6 +24,18 @@ cargo install --path .
 cargo run -- https://your-mcp-server.example.com/mcp
 ```
 
+### Prebuilt binaries (macOS / Linux)
+
+Download the archive for your platform from the latest release, extract, then:
+
+```sh
+# macOS only: clear the download quarantine flag (Gatekeeper blocks first run otherwise)
+xattr -dr com.apple.quarantine mcp-explorer
+# or: right-click the binary in Finder and choose Open
+
+mv mcp-explorer ~/bin/   # any dir on your PATH
+```
+
 ## Usage
 
 ```sh
