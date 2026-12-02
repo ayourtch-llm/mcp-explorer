@@ -40,7 +40,7 @@ fn render_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     match &app.server_info {
         Some(info) => {
             spans.push(Span::styled("  ·  ", Style::default().fg(MUTED)));
-            spans.push(Span::styled(info.server_name.clone(), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)));
+            spans.push(Span::styled(info.server_name.clone(), Style::default().fg(Color::Black).add_modifier(Modifier::BOLD)));
             spans.push(Span::styled(format!("  v{}", info.server_version), Style::default().fg(MUTED)));
         }
         None => {}
@@ -76,7 +76,7 @@ fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     } else if app.result.is_some() && app.focus == Focus::Result {
         Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
     } else {
-        Style::default().fg(Color::White).add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).add_modifier(Modifier::BOLD)
     };
     let border_style = Style::default().fg(border_color);
     let block = Block::default()
@@ -149,7 +149,7 @@ fn pane_block(title: &str, focused: bool, style: Style) -> Block<'static> {
     Block::default()
         .title(Line::from(Span::styled(
             format!(" {title} "),
-            Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Black).add_modifier(Modifier::BOLD),
         )))
         .borders(Borders::ALL)
         .border_style(if focused {
@@ -158,7 +158,7 @@ fn pane_block(title: &str, focused: bool, style: Style) -> Block<'static> {
             Style::default().fg(MUTED)
         })
         .style(style)
-        .title_style(Style::default().fg(Color::White))
+        .title_style(Style::default().fg(Color::Black))
 }
 
 fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
@@ -187,12 +187,12 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     match app.selected_tool() {
         Some(tool) => {
             lines.push(Line::from(vec![
-                Span::styled(tool.name.clone(), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tool.name.clone(), Style::default().fg(Color::Black).add_modifier(Modifier::BOLD)),
             ]));
             if let Some(description) = &tool.description {
                 lines.push(Line::from(Span::styled(
                     description.clone(),
-                    Style::default().fg(Color::White).add_modifier(Modifier::ITALIC),
+                    Style::default().fg(Color::Black).add_modifier(Modifier::ITALIC),
                 )));
             }
             lines.push(Line::from(""));
@@ -214,7 +214,7 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                         ),
                         Span::styled(
                             format!("{:<20} ", param.name),
-                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::White) },
+                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::Black) },
                         ),
                         Span::styled(
                             format!("{:<22} ", param_meta(param)),
@@ -233,7 +233,7 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                     )));
                 }
             } else {
-                lines.push(Line::from(Span::styled("Parameters", Style::default().fg(Color::White).add_modifier(Modifier::BOLD))));
+                lines.push(Line::from(Span::styled("Parameters", Style::default().fg(Color::Black).add_modifier(Modifier::BOLD))));
                 let params = app.params_for(tool);
                 if params.is_empty() {
                     lines.push(Line::from(Span::styled(
@@ -250,7 +250,7 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                         Span::styled(param_marker(param), Style::default().fg(Color::Cyan)),
                         Span::styled(
                             format!(" {:<16} ", param.name),
-                            Style::default().fg(Color::White),
+                            Style::default().fg(Color::Black),
                         ),
                         Span::styled(
                             param_meta(param),
