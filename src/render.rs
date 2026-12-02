@@ -1,6 +1,9 @@
 //! ratatui rendering (pure; content comes from `App`).
 
 use crate::json_view::highlight_lines;
+
+/// Muted gray for dimmed/muted text.
+const MUTED: Color = Color::Indexed(238);
 use crate::tui::{App, Focus, ParamField};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
@@ -36,14 +39,14 @@ fn render_header(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     let mut spans = vec![Span::styled("mcp-explorer", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))];
     match &app.server_info {
         Some(info) => {
-            spans.push(Span::styled("  ·  ", Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled("  ·  ", Style::default().fg(MUTED)));
             spans.push(Span::styled(info.server_name.clone(), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)));
-            spans.push(Span::styled(format!("  v{}", info.server_version), Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled(format!("  v{}", info.server_version), Style::default().fg(MUTED)));
         }
         None => {}
     }
-    spans.push(Span::styled("  ·  ", Style::default().fg(Color::DarkGray)));
-    spans.push(Span::styled(format!("{} tool(s)", app.tools.len()), Style::default().fg(Color::DarkGray)));
+    spans.push(Span::styled("  ·  ", Style::default().fg(MUTED)));
+    spans.push(Span::styled(format!("{} tool(s)", app.tools.len()), Style::default().fg(MUTED)));
     let header = Paragraph::new(Line::from(spans));
     frame.render_widget(header, area);
 }
@@ -66,7 +69,7 @@ fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     } else if app.focus == Focus::Result {
         Color::Cyan
     } else {
-        Color::DarkGray
+        MUTED
     };
     let title_style = if is_error {
         Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
@@ -86,11 +89,11 @@ fn render_result(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
         match &app.result {
             Some(outcome) => vec![Line::from(Span::styled(
                 outcome.text.clone(),
-                Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
             ))],
             None => vec![Line::from(Span::styled(
                 "No result yet — call a tool (Enter/c)",
-                Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
             ))],
         }
     } else {
@@ -128,7 +131,7 @@ fn result_node_line<'a>(node: &'a crate::tui::TreeNode, selected: bool, focused:
     let marker_style = if selected && focused {
         Style::default().fg(Color::Black).bg(Color::Yellow)
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(MUTED)
     };
     let mut spans: Vec<Span> = vec![Span::styled(marker, marker_style), Span::styled(indent, marker_style)];
     for hline in highlight_lines(&node.display) {
@@ -152,7 +155,7 @@ fn pane_block(title: &str, focused: bool, style: Style) -> Block<'static> {
         .border_style(if focused {
             Style::default().fg(Color::Cyan)
         } else {
-            Style::default().fg(Color::DarkGray)
+            Style::default().fg(MUTED)
         })
         .style(style)
         .title_style(Style::default().fg(Color::White))
@@ -167,7 +170,7 @@ fn render_tools(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     let highlight_style = if app.focus == Focus::Tools {
         Style::default().fg(Color::Black).bg(Color::Yellow)
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(MUTED)
     };
     let list = List::new(items)
         .block(pane_block("Methods", app.focus == Focus::Tools, Style::default()))
@@ -215,18 +218,18 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                         ),
                         Span::styled(
                             format!("{:<22} ", param_meta(param)),
-                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::DarkGray) },
+                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(MUTED) },
                         ),
                         Span::styled(
                             format!("\"{}\"", value),
-                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::DarkGray) },
+                            if index == form.cursor && form_focused { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(MUTED) },
                         ),
                     ]));
                 }
                 if form.params.is_empty() {
                     lines.push(Line::from(Span::styled(
                         "  (no parameters)",
-                        Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                        Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
                     )));
                 }
             } else {
@@ -235,7 +238,7 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                 if params.is_empty() {
                     lines.push(Line::from(Span::styled(
                         "  (none)",
-                        Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                        Style::default().fg(MUTED).add_modifier(Modifier::ITALIC),
                     )));
                 }
                 for param in &params {
@@ -251,7 +254,7 @@ fn render_details(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
                         ),
                         Span::styled(
                             param_meta(param),
-                            Style::default().fg(Color::DarkGray),
+                            Style::default().fg(MUTED),
                         ),
                     ]));
                 }
@@ -286,7 +289,7 @@ fn join_hints(pairs: &[(&str, &str)]) -> Line<'static> {
             spans.push(Span::styled("    ", Style::default()));
         }
         spans.push(Span::styled(key.to_string(), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)));
-        spans.push(Span::styled(format!(" {action}"), Style::default().fg(Color::DarkGray)));
+        spans.push(Span::styled(format!(" {action}"), Style::default().fg(MUTED)));
     }
     Line::from(spans)
 }
@@ -299,11 +302,11 @@ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
     } else if app.picker_open {
         join_hints(&[("↑/↓", "pick"), ("enter", "use"), ("esc", "cancel")])
     } else if app.focus == Focus::Form {
-        join_hints(&[("↑/↓", "params"), ("enter", "submit"), ("esc", "back"), ("ctrl+a", "accumulate"), ("ctrl+f", "fill"), ("ctrl+c", "quit")])
+        join_hints(&[("↑/↓", "params"), ("enter", "submit"), ("tab", "result"), ("esc", "back"), ("ctrl+a", "accumulate"), ("ctrl+f", "fill"), ("ctrl+c", "quit")])
     } else if app.focus == Focus::Result {
-        join_hints(&[("↑/↓", "fields"), ("PgUp/PgDn", "scroll"), ("a", "accumulate"), ("esc", "back"), ("?", "help"), ("q", "quit")])
+        join_hints(&[("↑/↓", "fields"), ("tab", "tools"), ("PgUp/PgDn", "scroll"), ("a", "accumulate"), ("esc", "back"), ("?", "help"), ("q", "quit")])
     } else {
-        join_hints(&[("↑/↓", "navigate"), ("PgUp/PgDn", "scroll"), ("a", "accumulate"), ("enter", "call"), ("?", "help"), ("q", "quit")])
+        join_hints(&[("↑/↓", "navigate"), ("tab", "result"), ("PgUp/PgDn", "scroll"), ("a", "accumulate"), ("enter", "call"), ("?", "help"), ("q", "quit")])
     };
     let footer = Paragraph::new(line);
     frame.render_widget(footer, area);
@@ -311,7 +314,7 @@ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
 
 fn render_help_modal(frame: &mut Frame, _app: &App) {
     let lines: Vec<Line> = vec![
-        Line::from(Span::styled("  Shortcut", Style::default().fg(Color::DarkGray).add_modifier(Modifier::BOLD))),
+        Line::from(Span::styled("  Shortcut", Style::default().fg(MUTED).add_modifier(Modifier::BOLD))),
         Line::from(vec![Span::styled("  ↑/↓ or j/k", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("   navigate methods", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  Home/End", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("    first / last tool", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  Enter or c", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("  open call form", Style::default().fg(Color::White))]),
@@ -319,6 +322,7 @@ fn render_help_modal(frame: &mut Frame, _app: &App) {
         Line::from(vec![Span::styled("  Ctrl+F", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("     fill current param from accumulator", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  PgUp/PgDn", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("  scroll Result pane", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  ?", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("           toggle this help", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("  Tab", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("        focus next pane", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  Esc", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("        back / close", Style::default().fg(Color::White))]),
         Line::from(vec![Span::styled("  q", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)), Span::styled("           quit", Style::default().fg(Color::White))]),
     ];
@@ -348,10 +352,10 @@ fn render_modals(frame: &mut Frame, app: &App) {
             let preview_style = if index == app.picker_cursor {
                 Style::default().fg(Color::Black).bg(Color::Yellow)
             } else {
-                Style::default().fg(Color::DarkGray)
+                Style::default().fg(MUTED)
             };
             body.push(Line::from(vec![
-                Span::styled(marker, if index == app.picker_cursor { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::DarkGray) }),
+                Span::styled(marker, if index == app.picker_cursor { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(MUTED) }),
                 Span::styled(format!("{:<16} ", accumulator.name), name_style),
                 Span::styled(preview_value(&accumulator.value), preview_style),
             ]));
@@ -785,7 +789,7 @@ mod tests {
         let mut terminal = TestBackend::new(100, 30).into_terminal();
         terminal.draw(|frame| render(frame, &app)).unwrap();
         let buffer = terminal.backend().buffer();
-        assert!(matches!(buffer[(corner_x, corner_y)].fg, Color::DarkGray), "Methods border should be gray when unfocused: {:?}", buffer[(corner_x, corner_y)]);
+        assert!(matches!(buffer[(corner_x, corner_y)].fg, MUTED), "Methods border should be gray when unfocused: {:?}", buffer[(corner_x, corner_y)]);
     }
 
     #[test]

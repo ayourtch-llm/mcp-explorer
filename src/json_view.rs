@@ -110,7 +110,7 @@ pub fn syntax_highlight<'a>(line: &'a str) -> Vec<Span<'a>> {
                 JsonToken::Number => Color::Yellow,
                 JsonToken::Boolean => Color::Magenta,
                 JsonToken::Null => Color::Red,
-                JsonToken::Punctuation | JsonToken::Whitespace => Color::DarkGray,
+                JsonToken::Punctuation | JsonToken::Whitespace => Color::Indexed(238),
             };
             Span::styled(token, ratatui::style::Style::default().fg(color))
         })
@@ -164,8 +164,8 @@ mod tests {
         let spans = syntax_highlight("\"city\": \"Paris\"");
         let kinds: Vec<(&str, Color)> = spans.iter().map(|s| (s.content.as_ref(), s.style.fg.unwrap())).collect();
         assert_eq!(kinds[0].1, Color::Cyan, "key color: {kinds:?}");
-        assert_eq!(kinds[1].1, Color::DarkGray, "colon: {kinds:?}");
-        assert_eq!(kinds[2].1, Color::DarkGray, "whitespace: {kinds:?}");
+        assert_eq!(kinds[1].1, Color::Indexed(238), "colon: {kinds:?}");
+        assert_eq!(kinds[2].1, Color::Indexed(238), "whitespace: {kinds:?}");
         assert_eq!(kinds[3].1, Color::Green, "string color: {kinds:?}");
     }
 

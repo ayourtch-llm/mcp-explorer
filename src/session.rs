@@ -93,6 +93,15 @@ async fn handle_key(app: &mut App, client: &mut McpClient, key: KeyEvent) -> Res
         return Ok(true);
     }
 
+    if key.code == KeyCode::Tab && app.prompt_name.is_none() && !app.picker_open && !app.help_open {
+        app.focus = match app.focus {
+            Focus::Tools => Focus::Result,
+            Focus::Result => Focus::Tools,
+            Focus::Form => Focus::Result,
+        };
+        return Ok(false);
+    }
+
     if app.prompt_name.is_some() {
         handle_prompt_key(app, key);
         return Ok(false);
@@ -492,6 +501,55 @@ mod tests {
         app.help_open = true;
         assert!(!handle_key(&mut app, &mut client, key(KeyCode::Char('q'))).await.unwrap());
         assert!(!app.help_open);
+    }
+
+    #[tokio::test]
+    async fn tab_cycles_tools_to_result_and_back() {
+        let mut app = app();
+        let mut client = client();
+        assert_eq!(app.focus, Focus::Tools);
+        handle_key(&mut app, &mut client, key(KeyCode::Tab)).await.unwrap();
+        assert_eq!(app.focus, Focus::Result);
+        handle_key(&mut app, &mut client, key(KeyCode::Tab)).await.unwrap();
+        assert_eq!(app.focus, Focus::Tools);
+    }
+
+    #[tokio::test]
+    async fn tab_from_form_jumps_to_result() {
+        let mut app = app();
+        let mut client = client();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        assert_eq!(app.focus, Focus::Form);
+        handle_key(&mut app, &mut client, key(KeyCode::Tab)).await.unwrap();
+        assert_eq!(app.focus, Focus::Result);
+        // form stays open
+        assert!(app.form.is_some());
+    }
+
+    #[tokio::test]
+    async fn tab_is_ignored_inside_prompt_modal() {
+        let mut app = app();
+        let mut client = client();
+        app.set_result(false, "{\"a\":1}".to_string());
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        assert!(app.prompt_name.is_some());
+        // Tab in a prompt types a character (default prompt handling) — not a focus switch
+        handle_key(&mut app, &mut client, key(KeyCode::Tab)).await.unwrap();
+        assert!(app.prompt_name.is_some());
+    }
+
+    #[tokio::test]
+    async fn tab_is_ignored_inside_picker_modal() {
+        let mut app = app();
+        let mut client = client();
+        app.set_result(false, "{\"a\":1}".to_string());
+        handle_key(&mut app, &mut client, key(KeyCode::Char('a'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Char('s'))).await.unwrap();
+        handle_key(&mut app, &mut client, key(KeyCode::Enter)).await.unwrap();
+        app.open_picker();
+        assert!(app.picker_open);
+        handle_key(&mut app, &mut client, key(KeyCode::Tab)).await.unwrap();
+        assert!(app.picker_open);
     }
 
     #[tokio::test]
