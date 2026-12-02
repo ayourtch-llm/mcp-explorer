@@ -238,15 +238,15 @@ fn render_footer(frame: &mut Frame, area: ratatui::layout::Rect, app: &App) {
 fn render_help_modal(frame: &mut Frame, _app: &App) {
     let lines: Vec<Line> = vec![
         Line::from(Span::styled("Shortcut", Style::default().fg(Color::DarkGray))),
-        Line::from(vec![Span::styled("↑/↓ or j/k", Style::default().fg(Color::Cyan)), Span::raw("   navigate methods")]),
-        Line::from(vec![Span::styled("Home/End", Style::default().fg(Color::Cyan)), Span::raw("    first / last tool")]),
-        Line::from(vec![Span::styled("Enter or c", Style::default().fg(Color::Cyan)), Span::raw("  open call form")]),
-        Line::from(vec![Span::styled("a", Style::default().fg(Color::Cyan)), Span::raw("           accumulate selected field")]),
-        Line::from(vec![Span::styled("Ctrl+F", Style::default().fg(Color::Cyan)), Span::raw("     fill current param from accumulator")]),
-        Line::from(vec![Span::styled("PgUp/PgDn", Style::default().fg(Color::Cyan)), Span::raw("  scroll Result pane")]),
-        Line::from(vec![Span::styled("?", Style::default().fg(Color::Cyan)), Span::raw("           toggle this help")]),
-        Line::from(vec![Span::styled("Esc", Style::default().fg(Color::Cyan)), Span::raw("        back / close")]),
-        Line::from(vec![Span::styled("q", Style::default().fg(Color::Cyan)), Span::raw("           quit")]),
+        Line::from(vec![Span::styled("↑/↓ or j/k", Style::default().fg(Color::Cyan)), Span::styled("   navigate methods", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("Home/End", Style::default().fg(Color::Cyan)), Span::styled("    first / last tool", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("Enter or c", Style::default().fg(Color::Cyan)), Span::styled("  open call form", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("a", Style::default().fg(Color::Cyan)), Span::styled("           accumulate selected field", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("Ctrl+F", Style::default().fg(Color::Cyan)), Span::styled("     fill current param from accumulator", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("PgUp/PgDn", Style::default().fg(Color::Cyan)), Span::styled("  scroll Result pane", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("?", Style::default().fg(Color::Cyan)), Span::styled("           toggle this help", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("Esc", Style::default().fg(Color::Cyan)), Span::styled("        back / close", Style::default().fg(Color::White))]),
+        Line::from(vec![Span::styled("q", Style::default().fg(Color::Cyan)), Span::styled("           quit", Style::default().fg(Color::White))]),
     ];
     render_modal(frame, " Help ", 60, lines.len() as u16 + 2, lines);
 }
@@ -257,7 +257,7 @@ fn render_modals(frame: &mut Frame, app: &App) {
     }
     if let Some(name) = &app.prompt_name {
         render_modal(frame, " Accumulate ", 72, 3, vec![Line::from(vec![
-            Span::raw("name: "),
+            Span::styled("name: ", Style::default().fg(Color::DarkGray)),
             Span::styled(format!("\"{name}_\""), Style::default().fg(Color::Cyan)),
         ])]);
     }
@@ -269,7 +269,7 @@ fn render_modals(frame: &mut Frame, app: &App) {
             let style = if index == app.picker_cursor {
                 Style::default().fg(Color::Black).bg(Color::Yellow)
             } else {
-                Style::default()
+                Style::default().fg(Color::White)
             };
             body.push(Line::from(vec![Span::styled(
                 format!("{marker}{:<16} {}", accumulator.name, preview_value(&accumulator.value)),
@@ -288,7 +288,7 @@ fn render_modal(frame: &mut Frame, title: &str, width_pct: u16, height: u16, bod
     let y = (area.height.saturating_sub(height)) / 2;
     let rect = ratatui::layout::Rect::new(x, y, width, height);
     let modal = Paragraph::new(body)
-        .block(Block::default().title(title).borders(Borders::ALL).style(Style::default().bg(Color::Black)))
+        .block(Block::default().title(title).borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray)).style(Style::default().bg(Color::Black)))
         .wrap(ratatui::widgets::Wrap { trim: false });
     frame.render_widget(modal, rect);
 }
@@ -510,6 +510,36 @@ mod tests {
         assert!(screen.contains("second"), "screen:\n{screen}");
         let second_row = screen.lines().find(|l| l.contains("second")).expect("second row");
         assert!(second_row.contains(">"), "cursor must be on second row: {second_row}");
+    }
+
+    #[test]
+    fn picker_modal_non_selected_rows_are_readable() {
+        let mut app = App::new(vec![]);
+        app.accumulators = vec![
+            crate::tui::Accumulator { name: "first".to_string(), value: "v1".to_string() },
+            crate::tui::Accumulator { name: "second".to_string(), value: "v2".to_string() },
+        ];
+        app.picker_open = true;
+        app.picker_cursor = 0;
+        let mut terminal = TestBackend::new(100, 30).into_terminal();
+        terminal.draw(|frame| render(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let mut found = false;
+        for y in 0..30u16 {
+            for x in 0..100u16 {
+                if buffer[(x, y)].symbol() == "s" && ["s"].contains(&buffer[(x, y)].symbol()) {
+                    let mut row = String::new();
+                    for x2 in 0..100u16 { row.push_str(buffer[(x2, y)].symbol()); }
+                    if row.contains("second") {
+                        found = true;
+                        let sx = row.find("second").unwrap() as u16;
+                        let cell = &buffer[(sx, y)];
+                        assert_eq!(cell.fg, Color::White, "non-selected row must use readable fg: {:?}", cell);
+                    }
+                }
+            }
+        }
+        assert!(found, "second accumulator row not rendered");
     }
 
     #[test]
