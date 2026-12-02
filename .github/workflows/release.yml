@@ -8,17 +8,18 @@ on:
 permissions:
   contents: write
 
+env:
+  ZIG_VERSION: 0.17.0
+
 jobs:
-  build:
-    name: ${{ matrix.name }}
+  linux:
+    name: linux-${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, target: aarch64-apple-darwin, name: macos-aarch64 }
-          - { os: macos-13, target: x86_64-apple-darwin, name: macos-x86_64 }
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: linux-x86_64 }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, name: linux-aarch64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, name: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, name: aarch64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -26,11 +27,40 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: tar -czf mcp-explorer-linux-${{ matrix.name }}.tar.gz -C target/${{ matrix.target }}/release mcp-explorer
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: mcp-explorer-linux-${{ matrix.name }}.tar.gz
+
+  macos:
+    name: macos-${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, name: aarch64 }
+          - { target: x86_64-apple-darwin, name: x86_64 }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install zig
+        run: |
+          curl -fsSL https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz -o zig.tar.xz
+          tar -xJf zig.tar.xz
+          sudo ln -sf "$PWD/zig-x86_64-linux-$ZIG_VERSION/zig" /usr/local/bin/zig
+          sudo ln -sf /usr/local/bin/zig /usr/local/bin/zig-cc
+      - name: Install cargo-zigbuild
+        run: cargo install cargo-zigbuild --locked
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }}
       - name: Package
-        run: tar -czf mcp-explorer-${{ matrix.name }}.tar.gz -C target/${{ matrix.target }}/release mcp-explorer
+        run: tar -czf mcp-explorer-macos-${{ matrix.name }}.tar.gz -C target/${{ matrix.target }}/release mcp-explorer
       - name: Publish to release
         uses: softprops/action-gh-release@v2
         with:
-          files: mcp-explorer-${{ matrix.name }}.tar.gz
+          files: mcp-explorer-macos-${{ matrix.name }}.tar.gz
